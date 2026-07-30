@@ -194,9 +194,10 @@ private struct HUDIconButton: View {
         Button(action: action) {
             Image(systemName: systemName)
                 .frame(width: 18, height: 18)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .contentShape(Rectangle())
         .help(help)
     }
 }
@@ -215,6 +216,8 @@ private struct ErrorBanner: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: dismiss) {
                 Image(systemName: "xmark")
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Dismiss error")

@@ -21,7 +21,8 @@ struct TaskRowView: View {
                             .font(.title3)
                     }
                 }
-                .frame(width: 24, height: 24)
+                .frame(width: 30, height: 30)
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(task.canWrite ? Color.accentColor : Color.secondary)
