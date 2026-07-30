@@ -68,6 +68,7 @@ final class AppModel {
     var tasks: [TaskSummary] = []
     var availableProjects: [ProjectSummary] = []
     var isRefreshing = false
+    private(set) var hasLoadedTasks = false
     var isConnecting = false
     var mutatingTaskID: Int64?
     var errorMessage: String?
@@ -256,8 +257,6 @@ final class AppModel {
 
             let service = try serviceFactory(origin.url, token)
             self.service = service
-            setupPhase = .ready
-            startPolling()
             _ = try await service.validateConnection()
             try await loadProjects(using: service)
 
@@ -274,8 +273,10 @@ final class AppModel {
             }
 
             syncDraftsFromPreferences()
-            applyVisibility()
             await refresh()
+            setupPhase = .ready
+            startPolling()
+            applyVisibility()
         } catch {
             if case ServiceError.authenticationRequired = error {
                 service = nil
@@ -284,6 +285,7 @@ final class AppModel {
                 setupPhase = .connection
             } else {
                 setupPhase = .ready
+                startPolling()
             }
             present(error)
             applyVisibility()
@@ -292,7 +294,7 @@ final class AppModel {
     }
 
     func refresh() async {
-        guard setupPhase == .ready,
+        guard setupPhase == .ready || setupPhase == .loading,
               let service,
               !isRefreshing,
               mutatingTaskID == nil
@@ -312,6 +314,7 @@ final class AppModel {
             tasks = TaskOrdering.sorted(
                 fetched.filter { selectedIDs.contains($0.projectID) && !$0.isDone }
             )
+            hasLoadedTasks = true
             errorMessage = nil
         } catch {
             present(error)
@@ -515,6 +518,7 @@ final class AppModel {
             syncDraftsFromPreferences()
             if previousOrigin != origin {
                 tasks = []
+                hasLoadedTasks = false
             } else {
                 tasks.removeAll { !selectedProjectDraftIDs.contains($0.projectID) }
             }

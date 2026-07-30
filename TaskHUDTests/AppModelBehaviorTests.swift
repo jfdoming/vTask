@@ -5,6 +5,31 @@ import VikunjaKit
 
 @MainActor
 final class AppModelBehaviorTests: XCTestCase {
+    func testInitialLoadStaysInLoadingPhaseUntilFirstTaskFetchCompletes() async throws {
+        let gate = AsyncGate()
+        let service = BehaviorFakeVikunjaService(
+            tasks: [makeTask(id: 1)],
+            fetchGate: gate
+        )
+        let model = try makeConfiguredModel(service: service)
+        defer { model.stop() }
+
+        let startTask = Task { await model.start() }
+        while await service.fetchCount() == 0 {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(model.setupPhase, .loading)
+        XCTAssertFalse(model.hasLoadedTasks)
+
+        await gate.open()
+        await startTask.value
+
+        XCTAssertEqual(model.setupPhase, .ready)
+        XCTAssertTrue(model.hasLoadedTasks)
+        XCTAssertEqual(model.tasks.map(\.id), [1])
+    }
+
     func testReadOnlyTaskCannotStartCompletionMutation() async throws {
         let readOnlyTask = makeTask(id: 10, canWrite: false)
         let service = BehaviorFakeVikunjaService(tasks: [readOnlyTask])
@@ -226,13 +251,15 @@ private final class BehaviorFakeLaunchAtLoginService: LaunchAtLoginServicing {
 
 private actor BehaviorFakeVikunjaService: VikunjaServing {
     private var tasks: [TaskSummary]
+    private let fetchGate: AsyncGate?
     private var fetchError: ServiceError?
     private var numberOfFetches = 0
     private var numberOfCreations = 0
     private var completionIDs: [Int64] = []
 
-    init(tasks: [TaskSummary]) {
+    init(tasks: [TaskSummary], fetchGate: AsyncGate? = nil) {
         self.tasks = tasks
+        self.fetchGate = fetchGate
     }
 
     func replaceTasks(with tasks: [TaskSummary]) {
@@ -273,6 +300,9 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
 
     func fetchOpenTasks(projectIDs: Set<Int64>) async throws -> [TaskSummary] {
         numberOfFetches += 1
+        if let fetchGate {
+            await fetchGate.wait()
+        }
         if let fetchError { throw fetchError }
         return tasks.filter { projectIDs.contains($0.projectID) && !$0.isDone }
     }
@@ -307,5 +337,24 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
             isDone: true,
             canWrite: task.canWrite
         )
+    }
+}
+
+private actor AsyncGate {
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        guard !isOpen else { return }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func open() {
+        isOpen = true
+        let pendingWaiters = waiters
+        waiters.removeAll()
+        pendingWaiters.forEach { $0.resume() }
     }
 }

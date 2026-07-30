@@ -46,7 +46,9 @@ struct HUDView: View {
             if !model.isCollapsed {
                 Divider().opacity(0.45)
 
-                if model.tasks.isEmpty {
+                if !model.hasLoadedTasks {
+                    initialTaskLoadState
+                } else if model.tasks.isEmpty {
                     emptyState
                 } else {
                     taskQueue
@@ -71,7 +73,7 @@ struct HUDView: View {
             Image(systemName: "checklist")
                 .foregroundStyle(.tint)
 
-            Text(model.tasks.count == 1 ? "1 task" : "\(model.tasks.count) tasks")
+            Text(taskCountTitle)
                 .font(.headline)
 
             Spacer(minLength: 8)
@@ -132,6 +134,30 @@ struct HUDView: View {
 
     private var queueHeight: CGFloat {
         HUDLayout.queueHeight(taskCount: model.tasks.count, rowHeight: TaskRowView.rowHeight)
+    }
+
+    private var taskCountTitle: String {
+        guard model.hasLoadedTasks else { return "Tasks" }
+        return model.tasks.count == 1 ? "1 task" : "\(model.tasks.count) tasks"
+    }
+
+    private var initialTaskLoadState: some View {
+        HStack(spacing: 10) {
+            if model.isRefreshing {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+
+            Text(model.isRefreshing ? "Loading tasks…" : "Tasks could not be loaded.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+        .accessibilityIdentifier("taskhud.tasks-loading")
     }
 
     private var emptyState: some View {
