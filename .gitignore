@@ -1,0 +1,24 @@
+# Xcode user state and build products
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xccheckout
+*.xcscmblueprint
+
+# Swift Package Manager working data
+.build/
+.swiftpm/
+Packages/*/.build/
+
+# macOS and editor files
+.DS_Store
+*.swp
+*~
+
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+*.p12
+*.mobileprovision

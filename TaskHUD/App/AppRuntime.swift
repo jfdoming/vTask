@@ -1,0 +1,191 @@
+import AppKit
+import Foundation
+import VikunjaKit
+
+@MainActor
+final class AppRuntime {
+    static let shared = AppRuntime()
+
+    let model: AppModel
+    private let panelController: HUDPanelController
+    private var hasStarted = false
+
+    private init() {
+        let preferences: PreferencesStore
+        let credentials: any CredentialStoring
+        let serviceFactory: AppModel.ServiceFactory
+
+        if ProcessInfo.processInfo.arguments.contains("-ui-testing") {
+            let defaults = UserDefaults(suiteName: "me.jfdoming.TaskHUD.UITests")!
+            defaults.removePersistentDomain(forName: "me.jfdoming.TaskHUD.UITests")
+            preferences = PreferencesStore(userDefaults: defaults)
+            try? preferences.updateProjectSelection(
+                selectedProjectIDs: [1],
+                defaultProjectID: 1,
+                writableProjectIDs: [1]
+            )
+            credentials = InMemoryCredentialStore(token: "tk_ui_testing")
+            let testService = UITestVikunjaService()
+            serviceFactory = { _, _ in testService }
+        } else {
+            preferences = PreferencesStore()
+            credentials = KeychainTokenStore()
+            serviceFactory = { origin, token in
+                try VikunjaService(serverOrigin: origin, token: token)
+            }
+        }
+
+        let model = AppModel(
+            credentialStore: credentials,
+            preferencesStore: preferences,
+            applicationMonitor: ApplicationMonitor(),
+            launchAtLoginService: SystemLaunchAtLoginService(),
+            serviceFactory: serviceFactory
+        )
+        let panelController = HUDPanelController(rootView: HUDView(model: model))
+
+        self.model = model
+        self.panelController = panelController
+
+        model.visibilityDidChange = { [weak panelController] visible in
+            if visible {
+                panelController?.show()
+                panelController?.resizeToFitContent(animated: false)
+            } else {
+                panelController?.hide()
+            }
+        }
+        model.keyInputDidChange = { [weak panelController] acceptsInput in
+            panelController?.setAcceptsKeyInput(acceptsInput)
+        }
+        model.contentDidChange = { [weak panelController] in
+            Task { @MainActor in
+                // Wait one run-loop turn for SwiftUI to publish its new fitting size.
+                await Task.yield()
+                panelController?.resizeToFitContent()
+            }
+        }
+    }
+
+    func start() {
+        guard !hasStarted else { return }
+        hasStarted = true
+        Task { await model.start() }
+    }
+
+    func stop() {
+        model.stop()
+    }
+}
+
+private actor InMemoryCredentialStore: CredentialStoring {
+    private var tokenValue: String?
+
+    init(token: String?) {
+        tokenValue = token
+    }
+
+    func token(for origin: ServerOrigin) -> String? {
+        tokenValue
+    }
+
+    func storeToken(_ token: String, for origin: ServerOrigin) {
+        tokenValue = token
+    }
+
+    func removeToken(for origin: ServerOrigin) {
+        tokenValue = nil
+    }
+}
+
+private actor UITestVikunjaService: VikunjaServing {
+    private var tasks: [TaskSummary] = [
+        TaskSummary(
+            id: 1,
+            title: "Overdue design review",
+            projectID: 1,
+            projectTitle: "TaskHUD",
+            dueDate: Date(timeIntervalSince1970: 1_700_000_000),
+            priority: 4,
+            canWrite: true
+        ),
+        TaskSummary(
+            id: 2,
+            title: "Wire the Vikunja client",
+            projectID: 1,
+            projectTitle: "TaskHUD",
+            dueDate: Date().addingTimeInterval(3_600),
+            priority: 3,
+            canWrite: true
+        ),
+        TaskSummary(
+            id: 3,
+            title: "Test visibility rules",
+            projectID: 1,
+            projectTitle: "TaskHUD",
+            priority: 2,
+            canWrite: true
+        ),
+        TaskSummary(
+            id: 4,
+            title: "Prepare the first build",
+            projectID: 1,
+            projectTitle: "TaskHUD",
+            priority: 1,
+            canWrite: true
+        ),
+    ]
+    private var nextID: Int64 = 5
+
+    func validateConnection() -> InstanceInfo {
+        InstanceInfo(
+            version: "v2.4.0-ui-test",
+            frontendURL: nil,
+            maxItemsPerPage: 50,
+            supportsConcurrentWrites: false
+        )
+    }
+
+    func fetchProjects() -> [ProjectSummary] {
+        [ProjectSummary(id: 1, title: "TaskHUD", permission: .admin)]
+    }
+
+    func fetchOpenTasks(projectIDs: Set<Int64>) -> [TaskSummary] {
+        tasks.filter { projectIDs.contains($0.projectID) && !$0.isDone }
+    }
+
+    func createTask(_ task: NewTask, inProject projectID: Int64) -> TaskSummary {
+        let created = TaskSummary(
+            id: nextID,
+            title: task.title,
+            projectID: projectID,
+            projectTitle: "TaskHUD",
+            dueDate: task.dueDate,
+            canWrite: true
+        )
+        nextID += 1
+        tasks.append(created)
+        return created
+    }
+
+    func completeTask(id: Int64) throws -> TaskSummary {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else {
+            throw ServiceError.invalidResponse
+        }
+        let existing = tasks.remove(at: index)
+        return TaskSummary(
+            id: existing.id,
+            title: existing.title,
+            projectID: existing.projectID,
+            projectTitle: existing.projectTitle,
+            identifier: existing.identifier,
+            dueDate: existing.dueDate,
+            priority: existing.priority,
+            repeatAfter: existing.repeatAfter,
+            repeatMode: existing.repeatMode,
+            updatedAt: .now,
+            isDone: true,
+            canWrite: existing.canWrite
+        )
+    }
+}

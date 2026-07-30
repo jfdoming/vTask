@@ -1,0 +1,18 @@
+generate:
+  - types
+  - client
+accessModifier: internal
+namingStrategy: idiomatic
+typeOverrides:
+  schemas:
+    Subscription: VikunjaSubscription
+filter:
+  operations:
+    - info
+    - token-test
+    - projects-list
+    - tasks-list
+    - tasks-create
+    - patch-tasks-read
+additionalFileComments:
+  - "swift-format-ignore-file"
