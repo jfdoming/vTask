@@ -43,17 +43,14 @@ final class TaskHUDUITests: XCTestCase {
     func testQuickEntryCreatesTaskInConfiguredProject() {
         let app = launchApp()
         defer { app.terminate() }
-        app.buttons["Add"].click()
+        app.buttons["taskhud.add"].click()
 
         let title = app.dialogs.firstMatch.textFields.firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 3))
         title.click()
         title.typeText("Ship TaskHUD")
 
-        let addButtons = app.dialogs.firstMatch.buttons.matching(
-            NSPredicate(format: "label == %@", "Add")
-        )
-        let submit = addButtons.element(boundBy: 1)
+        let submit = app.buttons["taskhud.quickEntry.submit"]
         XCTAssertTrue(submit.waitForExistence(timeout: 3))
         submit.click()
 
@@ -61,5 +58,20 @@ final class TaskHUDUITests: XCTestCase {
             app.groups["taskhud.task.5"].waitForExistence(timeout: 3),
             "The created task should be inserted into the queue"
         )
+    }
+
+    @MainActor
+    func testCollapsedHUDKeepsCompactTasksAndHidesAddRow() {
+        let app = launchApp()
+        defer { app.terminate() }
+
+        app.buttons["taskhud.collapse"].click()
+
+        XCTAssertTrue(app.groups["taskhud.compactTask.1"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["taskhud.add"].exists)
+
+        app.buttons["taskhud.collapse"].click()
+
+        XCTAssertTrue(app.buttons["taskhud.add"].waitForExistence(timeout: 3))
     }
 }

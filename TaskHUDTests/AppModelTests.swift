@@ -89,6 +89,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(HUDLayout.queueHeight(taskCount: 2, rowHeight: 62), 124)
         XCTAssertEqual(HUDLayout.queueHeight(taskCount: 10, rowHeight: 62), 186)
         XCTAssertEqual(HUDLayout.maximumVisibleTaskRows, 3)
+
+        let compactHeight = HUDLayout.queueHeight(
+            taskCount: 10,
+            rowHeight: CompactTaskRowView.rowHeight
+        )
+        XCTAssertEqual(compactHeight, 3 * CompactTaskRowView.rowHeight)
+        XCTAssertLessThan(compactHeight, 3 * TaskRowView.rowHeight)
+    }
+
+    func testCollapsingCancelsQuickEntryAndExpandingRestoresTheQueue() async throws {
+        let model = try makeConfiguredModel(service: FakeVikunjaService(tasks: []))
+        await model.start()
+        model.presentQuickEntry()
+        model.quickEntryTitle = "Draft"
+
+        model.toggleCollapsed()
+
+        XCTAssertTrue(model.isCollapsed)
+        XCTAssertFalse(model.isQuickEntryPresented)
+        XCTAssertTrue(model.quickEntryTitle.isEmpty)
+
+        model.toggleCollapsed()
+
+        XCTAssertFalse(model.isCollapsed)
+        model.stop()
     }
 
     private func makeConfiguredModel(service: FakeVikunjaService) throws -> AppModel {

@@ -363,6 +363,17 @@ final class AppModel {
         quickEntryHasDeadline = false
     }
 
+    func toggleCollapsed() {
+        if isCollapsed {
+            isCollapsed = false
+        } else {
+            if isQuickEntryPresented {
+                cancelQuickEntry()
+            }
+            isCollapsed = true
+        }
+    }
+
     func submitQuickEntry() async {
         let title = quickEntryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {

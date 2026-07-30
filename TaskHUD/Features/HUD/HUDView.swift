@@ -43,26 +43,44 @@ struct HUDView: View {
         VStack(spacing: 0) {
             header
 
-            if !model.isCollapsed {
-                Divider().opacity(0.45)
+            if model.isCollapsed {
+                collapsedContent
+            } else {
+                expandedContent
+            }
+        }
+    }
 
-                if !model.hasLoadedTasks {
-                    initialTaskLoadState
-                } else if model.tasks.isEmpty {
-                    emptyState
-                } else {
-                    taskQueue
-                }
+    @ViewBuilder
+    private var collapsedContent: some View {
+        if model.hasLoadedTasks, !model.tasks.isEmpty {
+            Divider().opacity(0.45)
+            compactTaskQueue
+        }
+    }
 
-                if model.isQuickEntryPresented {
-                    Divider().opacity(0.45)
-                    QuickEntryView(model: model)
-                }
+    private var expandedContent: some View {
+        VStack(spacing: 0) {
+            Divider().opacity(0.45)
 
-                if let message = model.errorMessage {
-                    ErrorBanner(message: message) {
-                        model.errorMessage = nil
-                    }
+            if !model.hasLoadedTasks {
+                initialTaskLoadState
+            } else if model.tasks.isEmpty {
+                emptyState
+            } else {
+                expandedTaskQueue
+            }
+
+            Divider().opacity(0.45)
+            if model.isQuickEntryPresented {
+                QuickEntryView(model: model)
+            } else {
+                addTaskRow
+            }
+
+            if let message = model.errorMessage {
+                ErrorBanner(message: message) {
+                    model.errorMessage = nil
                 }
             }
         }
@@ -72,9 +90,10 @@ struct HUDView: View {
         HStack(spacing: 8) {
             Image(systemName: "checklist")
                 .foregroundStyle(.tint)
+                .font(.system(size: 14))
 
             Text(taskCountTitle)
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
 
             Spacer(minLength: 8)
 
@@ -83,11 +102,6 @@ struct HUDView: View {
                     .controlSize(.small)
                     .accessibilityLabel("Refreshing tasks")
             }
-
-            HUDIconButton(systemName: "plus", help: "Add task") {
-                model.presentQuickEntry()
-            }
-            .accessibilityIdentifier("taskhud.add")
 
             HUDIconButton(systemName: "arrow.clockwise", help: "Refresh") {
                 Task { await model.refresh() }
@@ -99,15 +113,15 @@ struct HUDView: View {
                 systemName: model.isCollapsed ? "chevron.down" : "chevron.up",
                 help: model.isCollapsed ? "Expand" : "Collapse"
             ) {
-                model.isCollapsed.toggle()
+                model.toggleCollapsed()
             }
             .accessibilityIdentifier("taskhud.collapse")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
     }
 
-    private var taskQueue: some View {
+    private var expandedTaskQueue: some View {
         ScrollView(.vertical) {
             LazyVStack(spacing: 0) {
                 ForEach(model.tasks) { task in
@@ -128,12 +142,62 @@ struct HUDView: View {
             }
         }
         .scrollIndicators(model.tasks.count > 3 ? .visible : .hidden)
-        .frame(height: queueHeight)
+        .frame(height: expandedQueueHeight)
         .accessibilityIdentifier("taskhud.queue")
     }
 
-    private var queueHeight: CGFloat {
+    private var compactTaskQueue: some View {
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(model.tasks) { task in
+                    CompactTaskRowView(
+                        task: task,
+                        isMutating: model.mutatingTaskID == task.id,
+                        mutationBlocked: model.mutatingTaskID != nil,
+                        complete: { Task { await model.complete(task) } }
+                    )
+                    .overlay(alignment: .bottom) {
+                        if task.id != model.tasks.last?.id {
+                            Divider()
+                                .padding(.leading, 48)
+                                .opacity(0.35)
+                        }
+                    }
+                }
+            }
+        }
+        .scrollIndicators(model.tasks.count > 3 ? .visible : .hidden)
+        .frame(height: compactQueueHeight)
+        .accessibilityIdentifier("taskhud.compactQueue")
+    }
+
+    private var expandedQueueHeight: CGFloat {
         HUDLayout.queueHeight(taskCount: model.tasks.count, rowHeight: TaskRowView.rowHeight)
+    }
+
+    private var compactQueueHeight: CGFloat {
+        HUDLayout.queueHeight(taskCount: model.tasks.count, rowHeight: CompactTaskRowView.rowHeight)
+    }
+
+    private var addTaskRow: some View {
+        Button {
+            model.presentQuickEntry()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .frame(width: 30, height: 30)
+
+                Text("Add task…")
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .accessibilityIdentifier("taskhud.add")
     }
 
     private var taskCountTitle: String {
