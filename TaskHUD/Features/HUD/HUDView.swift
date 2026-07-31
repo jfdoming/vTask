@@ -20,7 +20,6 @@ struct HUDView: View {
             }
         }
         .frame(width: 400)
-        .frame(maxHeight: .infinity, alignment: .top)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
@@ -29,6 +28,7 @@ struct HUDView: View {
         }
         .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
         .accessibilityIdentifier("taskhud.root")
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private var loadingView: some View {

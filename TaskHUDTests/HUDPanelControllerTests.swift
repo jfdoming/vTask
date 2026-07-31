@@ -35,18 +35,33 @@ final class HUDPanelControllerTests: XCTestCase {
         controller.setRootView(Color.clear.frame(width: 400, height: 40))
 
         XCTAssertEqual(controller.hostedContentTopOffset, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
 
         controller.resizeToFitContent(animated: false)
 
         XCTAssertEqual(controller.frame.height, 40, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
 
         controller.setRootView(Color.clear.frame(width: 400, height: 300))
 
         XCTAssertEqual(controller.hostedContentTopOffset, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
 
         controller.resizeToFitContent(animated: false)
 
         XCTAssertEqual(controller.frame.height, 300, accuracy: 0.5)
+
+        controller.setRootView(Color.clear.frame(width: 400, height: 360))
+        controller.resizeToFitContent(animated: false)
+
+        XCTAssertEqual(controller.frame.height, 360, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHeight, 360, accuracy: 0.5)
+
+        controller.setRootView(Color.clear.frame(width: 400, height: 40))
+        controller.resizeToFitContent(animated: false)
+
+        XCTAssertEqual(controller.frame.height, 40, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHeight, 360, accuracy: 0.5)
     }
 
     private func snappedFrame(fromX x: CGFloat) -> NSRect {

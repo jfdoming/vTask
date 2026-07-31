@@ -16,6 +16,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     private let frameStore: any PanelFrameStoring
     private let animationsAllowed: () -> Bool
     private let screenMargin: CGFloat = 12
+    private var minimumHostedContentHeightConstraint: NSLayoutConstraint!
 
     var isVisible: Bool {
         panel.isVisible
@@ -28,6 +29,11 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     var hostedContentTopOffset: CGFloat {
         contentController.view.layoutSubtreeIfNeeded()
         return contentController.view.bounds.maxY - hostingController.view.frame.maxY
+    }
+
+    var hostedContentHeight: CGFloat {
+        contentController.view.layoutSubtreeIfNeeded()
+        return hostingController.view.frame.height
     }
 
     init<Content: View>(
@@ -67,11 +73,17 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     func resizeToFitContent(animated: Bool = true) {
         hostingController.view.layoutSubtreeIfNeeded()
         let fittingSize = hostingController.view.intrinsicContentSize
+        let fittingHeight = max(1, fittingSize.height)
+        minimumHostedContentHeightConstraint.constant = max(
+            minimumHostedContentHeightConstraint.constant,
+            fittingHeight
+        )
+        contentController.view.layoutSubtreeIfNeeded()
 
         resizeContent(
             to: NSSize(
                 width: Self.defaultContentSize.width,
-                height: max(1, fittingSize.height)
+                height: fittingHeight
             ),
             animated: animated
         )
@@ -152,15 +164,21 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         let hostedView = hostingController.view
         hostingController.sizingOptions = [.intrinsicContentSize]
         hostedView.translatesAutoresizingMaskIntoConstraints = false
-        hostedView.setContentHuggingPriority(.required, for: .vertical)
+        hostedView.setContentHuggingPriority(.defaultLow, for: .vertical)
         hostedView.setContentCompressionResistancePriority(.required, for: .vertical)
 
         contentController.addChild(hostingController)
         contentController.view.addSubview(hostedView)
+        // Keep SwiftUI's layout surface from shrinking with the panel viewport.
+        // Otherwise larger content is briefly centered in the collapsed frame.
+        minimumHostedContentHeightConstraint = hostedView.heightAnchor.constraint(
+            greaterThanOrEqualToConstant: Self.defaultContentSize.height
+        )
         NSLayoutConstraint.activate([
             hostedView.topAnchor.constraint(equalTo: contentController.view.topAnchor),
             hostedView.leadingAnchor.constraint(equalTo: contentController.view.leadingAnchor),
             hostedView.trailingAnchor.constraint(equalTo: contentController.view.trailingAnchor),
+            minimumHostedContentHeightConstraint,
         ])
 
         panel.contentViewController = contentController
