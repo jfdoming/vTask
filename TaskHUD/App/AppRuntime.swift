@@ -10,6 +10,7 @@ final class AppRuntime {
     private let panelController: HUDPanelController
     private var hasStarted = false
     private var pendingContentResizeTask: Task<Void, Never>?
+    private var pendingContentResizeShouldAnimate = false
 
     private init() {
         let preferences: PreferencesStore
@@ -67,8 +68,8 @@ final class AppRuntime {
         model.keyInputDidChange = { [weak panelController] acceptsInput in
             panelController?.setAcceptsKeyInput(acceptsInput)
         }
-        model.contentDidChange = { [weak self] in
-            self?.scheduleContentResize()
+        model.contentDidChange = { [weak self] behavior in
+            self?.scheduleContentResize(behavior: behavior)
         }
     }
 
@@ -81,16 +82,21 @@ final class AppRuntime {
     func stop() {
         pendingContentResizeTask?.cancel()
         pendingContentResizeTask = nil
+        pendingContentResizeShouldAnimate = false
         model.stop()
     }
 
-    private func scheduleContentResize() {
+    private func scheduleContentResize(behavior: HUDContentResizeBehavior) {
+        pendingContentResizeShouldAnimate =
+            pendingContentResizeShouldAnimate || behavior == .animated
         pendingContentResizeTask?.cancel()
         pendingContentResizeTask = Task { @MainActor [weak self] in
             // Wait one run-loop turn for SwiftUI to publish its new intrinsic size.
             await Task.yield()
             guard !Task.isCancelled, let self else { return }
-            panelController.resizeToFitContent(animated: false)
+            let shouldAnimate = pendingContentResizeShouldAnimate
+            pendingContentResizeShouldAnimate = false
+            panelController.resizeToFitContent(animated: shouldAnimate)
             pendingContentResizeTask = nil
         }
     }

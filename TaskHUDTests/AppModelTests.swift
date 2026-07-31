@@ -139,9 +139,13 @@ final class AppModelTests: XCTestCase {
         let model = try makeConfiguredModel(service: FakeVikunjaService(tasks: []))
         await model.start()
         var keyInputStates: [Bool] = []
+        var resizeBehaviors: [HUDContentResizeBehavior] = []
         model.keyInputDidChange = { keyInputStates.append($0) }
+        model.contentDidChange = { resizeBehaviors.append($0) }
         model.presentQuickEntry()
         model.quickEntryTitle = "Draft"
+        XCTAssertEqual(resizeBehaviors, [.immediate])
+        resizeBehaviors.removeAll()
 
         model.toggleCollapsed()
 
@@ -149,10 +153,12 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(model.isQuickEntryPresented)
         XCTAssertTrue(model.quickEntryTitle.isEmpty)
         XCTAssertEqual(keyInputStates, [true, false])
+        XCTAssertEqual(resizeBehaviors.last, .animated)
 
         model.toggleCollapsed()
 
         XCTAssertFalse(model.isCollapsed)
+        XCTAssertEqual(resizeBehaviors.last, .animated)
         model.stop()
     }
 

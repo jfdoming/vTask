@@ -10,6 +10,11 @@ enum SetupPhase: Equatable {
     case ready
 }
 
+enum HUDContentResizeBehavior: Equatable {
+    case immediate
+    case animated
+}
+
 @MainActor
 protocol ApplicationMonitoring: AnyObject {
     var state: ApplicationMonitor.State { get }
@@ -62,7 +67,7 @@ final class AppModel {
         didSet {
             guard setupPhase != oldValue else { return }
             keyInputDidChange?(isQuickEntryPresented || setupPhase != .ready)
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
     }
     var tasks: [TaskSummary] = []
@@ -75,22 +80,25 @@ final class AppModel {
     var errorMessage: String? {
         didSet {
             guard errorMessage != oldValue else { return }
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
     }
     var isCollapsed = false {
-        didSet { contentDidChange?() }
+        didSet {
+            guard isCollapsed != oldValue else { return }
+            contentDidChange?(.animated)
+        }
     }
 
     var isQuickEntryPresented = false {
         didSet {
             keyInputDidChange?(isQuickEntryPresented || setupPhase != .ready)
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
     }
     var quickEntryTitle = ""
     var quickEntryHasDeadline = false {
-        didSet { contentDidChange?() }
+        didSet { contentDidChange?(.immediate) }
     }
     var quickEntryDeadline = Date().addingTimeInterval(60 * 60)
 
@@ -106,7 +114,7 @@ final class AppModel {
 
     var visibilityDidChange: ((Bool) -> Void)?
     var keyInputDidChange: ((Bool) -> Void)?
-    var contentDidChange: (() -> Void)?
+    var contentDidChange: ((HUDContentResizeBehavior) -> Void)?
 
     private let credentialStore: any CredentialStoring
     private let preferencesStore: PreferencesStore
@@ -256,7 +264,7 @@ final class AppModel {
         else {
             setupPhase = .connection
             applyVisibility()
-            contentDidChange?()
+            contentDidChange?(.immediate)
             return
         }
 
@@ -265,7 +273,7 @@ final class AppModel {
             guard let token = try await credentialStore.token(for: origin) else {
                 setupPhase = .connection
                 applyVisibility()
-                contentDidChange?()
+                contentDidChange?(.immediate)
                 return
             }
 
@@ -282,7 +290,7 @@ final class AppModel {
                     : nil
                 setupPhase = .projects
                 applyVisibility()
-                contentDidChange?()
+                contentDidChange?(.immediate)
                 return
             }
 
@@ -303,7 +311,7 @@ final class AppModel {
             }
             present(error)
             applyVisibility()
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
     }
 
@@ -320,7 +328,7 @@ final class AppModel {
         isRefreshing = true
         defer {
             isRefreshing = false
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
 
         do {
@@ -342,7 +350,7 @@ final class AppModel {
         else { return }
 
         mutatingTaskID = task.id
-        contentDidChange?()
+        contentDidChange?(.immediate)
 
         do {
             let updated = try await service.completeTask(id: task.id)
@@ -354,12 +362,12 @@ final class AppModel {
             tasks = TaskOrdering.sorted(tasks)
             errorMessage = nil
             mutatingTaskID = nil
-            contentDidChange?()
+            contentDidChange?(.immediate)
             await refresh()
         } catch {
             mutatingTaskID = nil
             present(error)
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
     }
 
@@ -371,7 +379,7 @@ final class AppModel {
 
         mutatingTaskID = task.id
         pinningTaskID = task.id
-        contentDidChange?()
+        contentDidChange?(.immediate)
 
         do {
             let updated = try await service.setTaskPinned(
@@ -387,13 +395,13 @@ final class AppModel {
             errorMessage = nil
             pinningTaskID = nil
             mutatingTaskID = nil
-            contentDidChange?()
+            contentDidChange?(.immediate)
             await refresh()
         } catch {
             pinningTaskID = nil
             mutatingTaskID = nil
             present(error)
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
     }
 
@@ -443,7 +451,7 @@ final class AppModel {
 
         // A negative sentinel cannot collide with Vikunja's positive task IDs.
         mutatingTaskID = -1
-        contentDidChange?()
+        contentDidChange?(.immediate)
 
         do {
             let created = try await service.createTask(
@@ -465,7 +473,7 @@ final class AppModel {
         } catch {
             mutatingTaskID = nil
             present(error)
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
     }
 
@@ -475,7 +483,7 @@ final class AppModel {
         errorMessage = nil
         defer {
             isConnecting = false
-            contentDidChange?()
+            contentDidChange?(.immediate)
         }
 
         do {
@@ -600,7 +608,7 @@ final class AppModel {
         setupPhase = service == nil ? .connection : .ready
         syncDraftsFromPreferences()
         applyVisibility()
-        contentDidChange?()
+        contentDidChange?(.immediate)
     }
 
     func setSettingsProject(_ projectID: Int64, selected: Bool) {
@@ -632,7 +640,7 @@ final class AppModel {
             tasks.removeAll { !settingsSelectedProjectIDs.contains($0.projectID) }
             tasks = TaskOrdering.sorted(tasks)
             errorMessage = nil
-            contentDidChange?()
+            contentDidChange?(.immediate)
             await refresh()
         } catch {
             presentCredentialOrPreferenceError(error)
@@ -699,7 +707,7 @@ final class AppModel {
             .filter { !$0.isArchived }
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         projectsByID = Dictionary(uniqueKeysWithValues: availableProjects.map { ($0.id, $0) })
-        contentDidChange?()
+        contentDidChange?(.immediate)
     }
 
     private func syncDraftsFromPreferences() {
