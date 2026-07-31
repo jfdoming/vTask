@@ -99,10 +99,10 @@ target without a manual `.pbxproj` edit.
   full-screen productivity applications.
 - The panel becomes key-capable only for onboarding input or Quick Entry.
 - Background dragging is allowed, but drag completion snaps the panel to the
-  nearest top leading, center, or trailing anchor with a 12-point screen margin.
-  Persist the frame, clamp it to an available display, and re-snap after display
-  changes.
-- Content resizing preserves the panel's top-center position.
+  nearest of eight perimeter anchors with a 12-point screen margin: three along
+  the top, two at the side midpoints, and three along the bottom. Persist the
+  frame, clamp it to an available display, and re-snap after display changes.
+- Content resizing preserves the selected perimeter anchor.
 - `VisibilityPolicy` stays pure and testable. Manual hide takes precedence over
   session/screen state, exclusions, and game detection.
 - Ignore TaskHUD's own activation so editing or opening Settings does not replace
