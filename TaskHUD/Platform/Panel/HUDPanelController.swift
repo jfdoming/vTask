@@ -11,16 +11,30 @@ private struct HUDHorizontalAnchorEnvironmentKey: EnvironmentKey {
     static let defaultValue = HUDHorizontalAnchor.center
 }
 
+private struct HUDViewportWidthEnvironmentKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 extension EnvironmentValues {
     var hudHorizontalAnchor: HUDHorizontalAnchor {
         get { self[HUDHorizontalAnchorEnvironmentKey.self] }
         set { self[HUDHorizontalAnchorEnvironmentKey.self] = newValue }
+    }
+
+    var hudViewportWidth: CGFloat? {
+        get { self[HUDViewportWidthEnvironmentKey.self] }
+        set { self[HUDViewportWidthEnvironmentKey.self] = newValue }
     }
 }
 
 @MainActor
 private final class HUDHostedContentLayout: ObservableObject {
     @Published var horizontalAnchor: HUDHorizontalAnchor = .center
+    @Published var viewportWidth: CGFloat
+
+    init(viewportWidth: CGFloat) {
+        self.viewportWidth = viewportWidth
+    }
 }
 
 private struct HUDHostedContent: View {
@@ -30,6 +44,7 @@ private struct HUDHostedContent: View {
     var body: some View {
         content
             .environment(\.hudHorizontalAnchor, layout.horizontalAnchor)
+            .environment(\.hudViewportWidth, layout.viewportWidth)
             .frame(
                 maxWidth: .infinity,
                 maxHeight: .infinity,
@@ -116,12 +131,18 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         return chromeHostingController.view.frame
     }
 
+    var hostedViewportWidth: CGFloat {
+        hostedContentLayout.viewportWidth
+    }
+
     init<Content: View>(
         rootView: Content,
         frameStore: any PanelFrameStoring = UserDefaultsPanelFrameStore(),
         animationsAllowed: @escaping () -> Bool = { true }
     ) {
-        let hostedContentLayout = HUDHostedContentLayout()
+        let hostedContentLayout = HUDHostedContentLayout(
+            viewportWidth: Self.defaultContentSize.width
+        )
         self.frameStore = frameStore
         self.animationsAllowed = animationsAllowed
         self.hostedContentLayout = hostedContentLayout
@@ -245,6 +266,10 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         frameStore.saveFrame(panel.frame)
     }
 
+    func windowDidResize(_ notification: Notification) {
+        updateHostedContentViewportWidth()
+    }
+
     func windowDidEndLiveResize(_ notification: Notification) {
         clampToVisibleScreens()
         frameStore.saveFrame(panel.frame)
@@ -346,6 +371,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         )
         updateHostedContentAnchor(placement.horizontalAnchor)
         panel.setFrame(placement.frame, display: false)
+        updateHostedContentViewportWidth()
         frameStore.saveFrame(placement.frame)
     }
 
@@ -404,6 +430,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     private func setPanelFrame(_ frame: NSRect, animated: Bool) {
         guard animated else {
             panel.setFrame(frame, display: true)
+            updateHostedContentViewportWidth()
             return
         }
 
@@ -418,6 +445,14 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
             )
             panel.animator().setFrame(frame, display: true)
         }
+    }
+
+    private func updateHostedContentViewportWidth() {
+        let viewportWidth = max(1, panel.contentLayoutRect.width)
+        guard abs(hostedContentLayout.viewportWidth - viewportWidth) > 0.25 else {
+            return
+        }
+        hostedContentLayout.viewportWidth = viewportWidth
     }
 
     private func updatePanelAnimationBehavior() {

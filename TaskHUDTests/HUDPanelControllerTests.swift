@@ -72,6 +72,7 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.hostedContentHorizontalCenterOffset, 0, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedViewportWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.chromeFrame.size, controller.frame.size)
 
         controller.resizeToFitContent(animated: false)
@@ -83,6 +84,7 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.hostedContentHorizontalCenterOffset, 0, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedViewportWidth, 320, accuracy: 0.5)
         XCTAssertEqual(controller.chromeFrame.size, controller.frame.size)
 
         controller.setRootView(Color.clear.frame(width: 400, height: 300))
@@ -98,6 +100,7 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.frame.height, 300, accuracy: 0.5)
         XCTAssertEqual(controller.frame.midX, initialTopCenter.x, accuracy: 0.5)
         XCTAssertEqual(controller.frame.maxY, initialTopCenter.y, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedViewportWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.chromeFrame.size, controller.frame.size)
 
         controller.setRootView(Color.clear.frame(width: 440, height: 360))
@@ -107,6 +110,7 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.frame.height, 360, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentWidth, 440, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 360, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedViewportWidth, 440, accuracy: 0.5)
 
         controller.setRootView(Color.clear.frame(width: 320, height: 40))
         controller.resizeToFitContent(animated: false)
@@ -115,6 +119,55 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.frame.height, 40, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentWidth, 440, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 360, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedViewportWidth, 320, accuracy: 0.5)
+    }
+
+    func testHeaderViewportLayoutKeepsIntrinsicSizeIndependentOfViewport() {
+        let hostingView = NSHostingView(
+            rootView: HUDHeaderViewportLayout(
+                viewportWidth: 400,
+                horizontalAnchor: .trailing
+            ) {
+                Color.clear.frame(width: 240, height: 40)
+            }
+            .fixedSize()
+        )
+        hostingView.layoutSubtreeIfNeeded()
+
+        XCTAssertEqual(hostingView.fittingSize.width, 240, accuracy: 0.5)
+        XCTAssertEqual(hostingView.fittingSize.height, 40, accuracy: 0.5)
+    }
+
+    func testHeaderViewportLayoutAlignsContentWithSnappedEdge() {
+        let bounds = CGRect(x: 50, y: 0, width: 240, height: 40)
+
+        XCTAssertEqual(
+            HUDHeaderViewportLayout.horizontalOrigin(
+                in: bounds,
+                contentWidth: 400,
+                anchor: .leading
+            ),
+            50,
+            accuracy: 0.5
+        )
+        XCTAssertEqual(
+            HUDHeaderViewportLayout.horizontalOrigin(
+                in: bounds,
+                contentWidth: 400,
+                anchor: .center
+            ),
+            -30,
+            accuracy: 0.5
+        )
+        XCTAssertEqual(
+            HUDHeaderViewportLayout.horizontalOrigin(
+                in: bounds,
+                contentWidth: 400,
+                anchor: .trailing
+            ),
+            -110,
+            accuracy: 0.5
+        )
     }
 
     func testQueueCrossfadeLayoutReportsOnlyTheActiveLayerSize() {

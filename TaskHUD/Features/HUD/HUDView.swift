@@ -5,6 +5,7 @@ struct HUDView: View {
     @Bindable var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.hudHorizontalAnchor) private var horizontalAnchor
+    @Environment(\.hudViewportWidth) private var viewportWidth
     @State private var collapseRotationDegrees = 0.0
     @State private var queueCollapseProgress = 0.0
 
@@ -120,45 +121,50 @@ struct HUDView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checklist")
-                .foregroundStyle(.tint)
-                .font(.system(size: 14))
+        HUDHeaderViewportLayout(
+            viewportWidth: viewportWidth,
+            horizontalAnchor: horizontalAnchor
+        ) {
+            HStack(spacing: 8) {
+                Image(systemName: "checklist")
+                    .foregroundStyle(.tint)
+                    .font(.system(size: 14))
 
-            Text(taskCountTitle)
-                .font(.subheadline.weight(.semibold))
+                Text(taskCountTitle)
+                    .font(.subheadline.weight(.semibold))
 
-            Spacer(minLength: 8)
+                Spacer(minLength: 8)
 
-            if model.isRefreshing {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel("Refreshing tasks")
+                if model.isRefreshing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Refreshing tasks")
+                }
+
+                HUDIconButton(systemName: "arrow.clockwise", help: "Refresh") {
+                    Task { await model.refresh() }
+                }
+                .disabled(model.isRefreshing || model.mutatingTaskID != nil)
+                .accessibilityIdentifier("taskhud.refresh")
+
+                HUDIconButton(
+                    systemName: "chevron.up",
+                    help: model.isCollapsed ? "Expand" : "Collapse",
+                    rotationDegrees: collapseRotationDegrees
+                ) {
+                    model.toggleCollapsed()
+                }
+                .accessibilityIdentifier("taskhud.collapse")
             }
-
-            HUDIconButton(systemName: "arrow.clockwise", help: "Refresh") {
-                Task { await model.refresh() }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .onAppear {
+                collapseRotationDegrees = model.isCollapsed ? -90 : 0
             }
-            .disabled(model.isRefreshing || model.mutatingTaskID != nil)
-            .accessibilityIdentifier("taskhud.refresh")
-
-            HUDIconButton(
-                systemName: "chevron.up",
-                help: model.isCollapsed ? "Expand" : "Collapse",
-                rotationDegrees: collapseRotationDegrees
-            ) {
-                model.toggleCollapsed()
-            }
-            .accessibilityIdentifier("taskhud.collapse")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 3)
-        .onAppear {
-            collapseRotationDegrees = model.isCollapsed ? -90 : 0
-        }
-        .onChange(of: model.isCollapsed) { _, isCollapsed in
-            withAnimation(expandCollapseAnimation) {
-                collapseRotationDegrees = isCollapsed ? -90 : 0
+            .onChange(of: model.isCollapsed) { _, isCollapsed in
+                withAnimation(expandCollapseAnimation) {
+                    collapseRotationDegrees = isCollapsed ? -90 : 0
+                }
             }
         }
     }
@@ -341,6 +347,63 @@ enum HUDLayout {
 
     static func queueHeight(taskCount: Int, rowHeight: CGFloat) -> CGFloat {
         CGFloat(min(max(taskCount, 1), maximumVisibleTaskRows)) * rowHeight
+    }
+}
+
+/// Keeps the header's intrinsic size available for target panel measurement while
+/// laying out its controls against the panel's live width during a resize.
+struct HUDHeaderViewportLayout: Layout {
+    let viewportWidth: CGFloat?
+    let horizontalAnchor: HUDHorizontalAnchor
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        return subview.sizeThatFits(proposal)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard let subview = subviews.first else { return }
+        let contentWidth = viewportWidth ?? bounds.width
+        let contentProposal = ProposedViewSize(
+            width: contentWidth,
+            height: bounds.height
+        )
+        subview.place(
+            at: CGPoint(
+                x: Self.horizontalOrigin(
+                    in: bounds,
+                    contentWidth: contentWidth,
+                    anchor: horizontalAnchor
+                ),
+                y: bounds.minY
+            ),
+            anchor: .topLeading,
+            proposal: contentProposal
+        )
+    }
+
+    static func horizontalOrigin(
+        in bounds: CGRect,
+        contentWidth: CGFloat,
+        anchor: HUDHorizontalAnchor
+    ) -> CGFloat {
+        switch anchor {
+        case .leading:
+            bounds.minX
+        case .center:
+            bounds.midX - contentWidth / 2
+        case .trailing:
+            bounds.maxX - contentWidth
+        }
     }
 }
 
