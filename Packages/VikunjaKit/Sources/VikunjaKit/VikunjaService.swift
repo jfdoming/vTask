@@ -120,7 +120,7 @@ public actor VikunjaService: VikunjaServing {
         }
     }
 
-    public func fetchOpenTasks(projectIDs: Set<Int64>) async throws -> [TaskSummary] {
+    public func fetchTaskQueue(projectIDs: Set<Int64>) async throws -> [TaskSummary] {
         guard !projectIDs.isEmpty else {
             throw ServiceError.validation(message: "Select at least one project.")
         }
@@ -133,7 +133,7 @@ public actor VikunjaService: VikunjaServing {
 
         do {
             let perPage = pageSize
-            let filter = Self.openTaskFilter(projectIDs: projectIDs)
+            let filter = Self.taskQueueFilter(projectIDs: projectIDs)
             var page: Int64 = 1
             var tasks: [TaskSummary] = []
 
@@ -170,7 +170,7 @@ public actor VikunjaService: VikunjaServing {
 
             throw ServiceError.invalidResponse
         } catch {
-            throw Self.publicError(from: error, context: "fetch-open-tasks")
+            throw Self.publicError(from: error, context: "fetch-task-queue")
         }
     }
 
@@ -206,7 +206,7 @@ public actor VikunjaService: VikunjaServing {
         }
     }
 
-    public func completeTask(id: Int64) async throws -> TaskSummary {
+    public func setTaskCompletion(id: Int64, isDone: Bool) async throws -> TaskSummary {
         guard id > 0 else {
             throw ServiceError.validation(message: "The selected task is invalid.")
         }
@@ -219,7 +219,7 @@ public actor VikunjaService: VikunjaServing {
                 unvalidatedValue: NSNull()
             )
             let patch = Operations.PatchTasksRead.Input.Body.ApplicationMergePatchJsonPayload(
-                done: true,
+                done: isDone,
                 subscription: removedSubscription
             )
             let response = try await client.patchTasksRead(
@@ -236,7 +236,7 @@ public actor VikunjaService: VikunjaServing {
                 )
             }
         } catch {
-            throw Self.publicError(from: error, context: "complete-task")
+            throw Self.publicError(from: error, context: "set-task-completion")
         }
     }
 
@@ -408,6 +408,7 @@ private extension VikunjaService {
             repeatAfter: wireTask.repeatAfter ?? 0,
             repeatMode: Int(clamping: wireTask.repeatMode ?? 0),
             updatedAt: wireTask.updated,
+            completedAt: Self.normalizedDate(wireTask.doneAt),
             isDone: wireTask.done ?? false,
             isPinned: wireTask.isFavorite ?? false,
             canWrite: project?.canWrite ?? false
@@ -416,6 +417,21 @@ private extension VikunjaService {
 
     static func sortedForHUD(_ tasks: [TaskSummary]) -> [TaskSummary] {
         tasks.sorted { left, right in
+            if left.isDone != right.isDone {
+                return !left.isDone
+            }
+            if left.isDone {
+                switch (left.completedAt, right.completedAt) {
+                case let (leftDate?, rightDate?) where leftDate != rightDate:
+                    return leftDate > rightDate
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                default:
+                    return left.id < right.id
+                }
+            }
             if left.isPinned != right.isPinned {
                 return left.isPinned
             }
@@ -442,9 +458,9 @@ private extension VikunjaService {
         return calendar.component(.year, from: date) <= 1 ? nil : date
     }
 
-    static func openTaskFilter(projectIDs: Set<Int64>) -> String {
+    static func taskQueueFilter(projectIDs: Set<Int64>) -> String {
         let ids = projectIDs.sorted().map(String.init).joined(separator: ", ")
-        return "done = false && project in \(ids)"
+        return "(done = false || (done = true && done_at >= now-5m)) && project in \(ids)"
     }
 
     static func validPageSize(_ value: Int64) -> Int64 {

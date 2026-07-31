@@ -18,9 +18,9 @@ The service operations are deliberately narrow:
 
 - `validateConnection()`
 - `fetchProjects()`
-- `fetchOpenTasks(projectIDs:)`
+- `fetchTaskQueue(projectIDs:)`
 - `createTask(_:inProject:)`
-- `completeTask(id:)`
+- `setTaskCompletion(id:isDone:)`
 - `setTaskPinned(id:isPinned:)`
 
 Expand the hand-written domain boundary deliberately before exposing another API
@@ -74,8 +74,9 @@ generated-client boundary.
 - Paginate every collection. Use the lower of the instance's advertised maximum
   and 50 items, and retain the defensive 10,000-page loop cap.
 - Fetch tasks with the exact filter
-  `done = false && project in <sorted numeric IDs>`, then defensively discard any
-  response task outside the selected project IDs.
+  `(done = false || (done = true && done_at >= now-5m)) && project in
+  <sorted numeric IDs>`, then defensively discard any response task outside the
+  selected project IDs.
 - Cache project permissions for task mapping. A task whose project permission is
   missing must be read-only.
 - Project IDs and task IDs must be positive and required titles non-empty, except
@@ -84,9 +85,9 @@ generated-client boundary.
   ID ascending.
 - Create only in the caller-supplied default project with a trimmed title and
   optional due date.
-- Completion is `PATCH /tasks/{id}` with merge-patch `{"done": true}` plus the
-  same transient `subscription: null` compatibility field used by pinning.
-  Never delete a task for dismissal.
+- Completion changes are `PATCH /tasks/{id}` with merge-patch `{"done": true}`
+  or `{"done": false}` plus the same transient `subscription: null`
+  compatibility field used by pinning. Never delete a task for dismissal.
 - Pinning is one merge `PATCH /tasks/{id}` containing `is_favorite` and
   `subscription: null`. The null removes Vikunja v2.4's incompatible read-only
   subscription from AutoPatch's transient GET representation before its

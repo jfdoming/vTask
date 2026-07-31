@@ -4,9 +4,9 @@ import Foundation
 public protocol VikunjaServing: Sendable {
     func validateConnection() async throws -> InstanceInfo
     func fetchProjects() async throws -> [ProjectSummary]
-    func fetchOpenTasks(projectIDs: Set<Int64>) async throws -> [TaskSummary]
+    func fetchTaskQueue(projectIDs: Set<Int64>) async throws -> [TaskSummary]
     func createTask(_ task: NewTask, inProject projectID: Int64) async throws -> TaskSummary
-    func completeTask(id: Int64) async throws -> TaskSummary
+    func setTaskCompletion(id: Int64, isDone: Bool) async throws -> TaskSummary
     func setTaskPinned(id: Int64, isPinned: Bool) async throws -> TaskSummary
 }
 

@@ -179,7 +179,7 @@ struct HUDView: View {
                         isPinning: model.pinningTaskID == task.id,
                         mutationBlocked: model.mutatingTaskID != nil,
                         motionAnimation: motionAnimation,
-                        complete: { Task { await model.complete(task) } },
+                        toggleCompletion: { Task { await model.toggleCompletion(task) } },
                         togglePinned: { Task { await model.togglePinned(task) } }
                     )
                     .transition(taskRowTransition)
@@ -209,7 +209,7 @@ struct HUDView: View {
                         isPinning: model.pinningTaskID == task.id,
                         mutationBlocked: model.mutatingTaskID != nil,
                         motionAnimation: motionAnimation,
-                        complete: { Task { await model.complete(task) } },
+                        toggleCompletion: { Task { await model.toggleCompletion(task) } },
                         togglePinned: { Task { await model.togglePinned(task) } }
                     )
                     .transition(taskRowTransition)
@@ -266,7 +266,11 @@ struct HUDView: View {
 
     private var taskCountTitle: String {
         guard model.hasLoadedTasks else { return "Tasks" }
-        let taskCount = model.tasks.count == 1 ? "1 task" : "\(model.tasks.count) tasks"
+        if model.openTasks.isEmpty, !model.recentlyCompletedTasks.isEmpty {
+            let recentCount = model.recentlyCompletedTasks.count
+            return "All clear · \(recentCount) recent"
+        }
+        let taskCount = model.openTasks.count == 1 ? "1 task" : "\(model.openTasks.count) tasks"
         return "\(taskCount) · \(model.pinnedTasks.count) current"
     }
 

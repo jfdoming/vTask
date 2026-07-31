@@ -31,7 +31,7 @@ final class AppModelTests: XCTestCase {
         await model.start()
 
         let original = try XCTUnwrap(model.tasks.first)
-        await model.complete(original)
+        await model.toggleCompletion(original)
 
         XCTAssertEqual(model.tasks.map(\.id), [1])
         XCTAssertEqual(model.errorMessage, ServiceError.networkUnavailable.errorDescription)
@@ -92,12 +92,96 @@ final class AppModelTests: XCTestCase {
         let model = try makeConfiguredModel(service: service)
         await model.start()
 
-        await model.complete(try XCTUnwrap(model.tasks.first))
+        await model.toggleCompletion(try XCTUnwrap(model.tasks.first))
 
         XCTAssertEqual(model.tasks.count, 1)
         XCTAssertEqual(model.tasks.first?.dueDate, rescheduled.dueDate)
         XCTAssertFalse(try XCTUnwrap(model.tasks.first).isDone)
         model.stop()
+    }
+
+    func testCompletedTaskRemainsVisibleAfterSuccessfulMutation() async throws {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let original = task(id: 1, isPinned: true)
+        let completed = TaskSummary(
+            id: original.id,
+            title: original.title,
+            projectID: original.projectID,
+            projectTitle: original.projectTitle,
+            completedAt: now,
+            isDone: true,
+            isPinned: true,
+            canWrite: true
+        )
+        let service = FakeVikunjaService(tasks: [original])
+        await service.setCompletionOverride(completed)
+        let model = try makeConfiguredModel(service: service, now: { now })
+        await model.start()
+
+        await model.toggleCompletion(try XCTUnwrap(model.tasks.first))
+
+        XCTAssertEqual(model.openTasks, [])
+        XCTAssertEqual(model.recentlyCompletedTasks.map(\.id), [original.id])
+        XCTAssertEqual(model.pinnedTasks, [], "Completed favorites must not remain in Current")
+        XCTAssertEqual(model.tasks.first?.completedAt, now)
+        model.stop()
+    }
+
+    func testRecentCompletionCanBeUnmarkedAndReturnsToOpenOrdering() async throws {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let completed = task(
+            id: 1,
+            isPinned: true,
+            completedAt: now.addingTimeInterval(-60),
+            isDone: true
+        )
+        let service = FakeVikunjaService(tasks: [completed, task(id: 2)])
+        let model = try makeConfiguredModel(service: service, now: { now })
+        await model.start()
+
+        await model.toggleCompletion(try XCTUnwrap(model.recentlyCompletedTasks.first))
+
+        XCTAssertEqual(model.recentlyCompletedTasks, [])
+        XCTAssertEqual(model.openTasks.map(\.id), [1, 2])
+        XCTAssertEqual(model.pinnedTasks.map(\.id), [1])
+        XCTAssertFalse(try XCTUnwrap(model.tasks.first).isDone)
+        XCTAssertNil(model.tasks.first?.completedAt)
+        model.stop()
+    }
+
+    func testQueuePlacesOpenTasksBeforeRecentCompletions() async throws {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+        let service = FakeVikunjaService(tasks: [
+            task(id: 1),
+            task(id: 2, completedAt: now.addingTimeInterval(-120), isDone: true),
+            task(id: 3, completedAt: now.addingTimeInterval(-30), isDone: true),
+            task(id: 4, isPinned: true),
+        ])
+        let model = try makeConfiguredModel(service: service, now: { now })
+
+        await model.start()
+
+        XCTAssertEqual(model.tasks.map(\.id), [4, 1, 3, 2])
+        XCTAssertEqual(model.openTasks.map(\.id), [4, 1])
+        XCTAssertEqual(model.recentlyCompletedTasks.map(\.id), [3, 2])
+        model.stop()
+    }
+
+    func testCompletionStatusTextUsesMinuteScaleWithoutCountdown() {
+        let now = Date(timeIntervalSince1970: 1_900_000_000)
+
+        XCTAssertEqual(
+            CompletionStatusText.string(completedAt: now.addingTimeInterval(-59), now: now),
+            "Completed just now"
+        )
+        XCTAssertEqual(
+            CompletionStatusText.string(completedAt: now.addingTimeInterval(-60), now: now),
+            "Completed 1 min ago"
+        )
+        XCTAssertEqual(
+            CompletionStatusText.string(completedAt: now.addingTimeInterval(-299), now: now),
+            "Completed 4 min ago"
+        )
     }
 
     func testQuickEntryDefaultsToConfiguredProjectAndUsesOptionalDeadline() async throws {
@@ -190,7 +274,8 @@ final class AppModelTests: XCTestCase {
 
     private func makeConfiguredModel(
         service: FakeVikunjaService,
-        selectedProjectIDs: Set<Int64> = [1]
+        selectedProjectIDs: Set<Int64> = [1],
+        now: @escaping () -> Date = Date.init
     ) throws -> AppModel {
         let suiteName = "AppModelTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -207,6 +292,7 @@ final class AppModelTests: XCTestCase {
             preferencesStore: preferences,
             applicationMonitor: FakeApplicationMonitor(),
             launchAtLoginService: FakeLaunchAtLoginService(),
+            now: now,
             serviceFactory: { _, _ in service }
         )
     }
@@ -216,7 +302,9 @@ final class AppModelTests: XCTestCase {
         projectID: Int64 = 1,
         dueDate: Date? = nil,
         priority: Int = 0,
-        isPinned: Bool = false
+        isPinned: Bool = false,
+        completedAt: Date? = nil,
+        isDone: Bool = false
     ) -> TaskSummary {
         TaskSummary(
             id: id,
@@ -225,6 +313,8 @@ final class AppModelTests: XCTestCase {
             projectTitle: projectID == 1 ? "Selected" : "Other",
             dueDate: dueDate,
             priority: priority,
+            completedAt: completedAt,
+            isDone: isDone,
             isPinned: isPinned,
             canWrite: true
         )
@@ -333,8 +423,8 @@ private actor FakeVikunjaService: VikunjaServing {
         ]
     }
 
-    func fetchOpenTasks(projectIDs: Set<Int64>) async throws -> [TaskSummary] {
-        tasks.filter { projectIDs.contains($0.projectID) && !$0.isDone }
+    func fetchTaskQueue(projectIDs: Set<Int64>) async throws -> [TaskSummary] {
+        tasks.filter { projectIDs.contains($0.projectID) }
     }
 
     func createTask(_ task: NewTask, inProject projectID: Int64) async throws -> TaskSummary {
@@ -352,7 +442,7 @@ private actor FakeVikunjaService: VikunjaServing {
         return created
     }
 
-    func completeTask(id: Int64) async throws -> TaskSummary {
+    func setTaskCompletion(id: Int64, isDone: Bool) async throws -> TaskSummary {
         if let completionError { throw completionError }
         guard let index = tasks.firstIndex(where: { $0.id == id }) else {
             throw ServiceError.invalidResponse
@@ -364,7 +454,7 @@ private actor FakeVikunjaService: VikunjaServing {
             return completionOverride
         }
 
-        return TaskSummary(
+        let updated = TaskSummary(
             id: original.id,
             title: original.title,
             projectID: original.projectID,
@@ -372,10 +462,13 @@ private actor FakeVikunjaService: VikunjaServing {
             dueDate: original.dueDate,
             priority: original.priority,
             updatedAt: .now,
-            isDone: true,
+            completedAt: isDone ? .now : nil,
+            isDone: isDone,
             isPinned: original.isPinned,
             canWrite: original.canWrite
         )
+        tasks.append(updated)
+        return updated
     }
 
     func setTaskPinned(id: Int64, isPinned: Bool) async throws -> TaskSummary {

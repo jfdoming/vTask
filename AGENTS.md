@@ -11,7 +11,8 @@ floating queue of incomplete Vikunja tasks without becoming a full task manager.
 
 The v1 feature boundary is intentionally narrow:
 
-- Show tasks from user-selected projects.
+- Show open tasks and tasks completed within the past five minutes from
+  user-selected projects.
 - Complete tasks; never interpret dismissal as deletion.
 - Pin tasks as Current using Vikunja's per-user favorite attribute.
 - Create a task in a user-selected writable project with a title and optional
@@ -85,8 +86,11 @@ target without a manual `.pbxproj` edit.
 - Interactive controls need at least a 30-by-30-point hit target. Put
   `contentShape` inside the button label when necessary; otherwise the panel's
   draggable background can steal clicks.
-- Show mutation progress on the affected row and remove it only after a
-  successful response. Preserve the row and expose a retryable error on failure.
+- Show mutation progress on the affected row and reconcile its state only after
+  a successful response. Preserve the row and expose a retryable error on
+  failure.
+- Recently completed writable tasks keep an enabled completion control so the
+  user can unmark them during the five-minute recovery window.
 - Disable all other mutation controls while a write is active. Read-only tasks
   keep their completion control disabled with an explanatory tooltip.
 - Sort Current tasks first, then by due date ascending with undated tasks last;

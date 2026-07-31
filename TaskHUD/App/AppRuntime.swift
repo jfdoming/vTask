@@ -178,8 +178,8 @@ private actor UITestVikunjaService: VikunjaServing {
         [ProjectSummary(id: 1, title: "TaskHUD", permission: .admin)]
     }
 
-    func fetchOpenTasks(projectIDs: Set<Int64>) -> [TaskSummary] {
-        tasks.filter { projectIDs.contains($0.projectID) && !$0.isDone }
+    func fetchTaskQueue(projectIDs: Set<Int64>) -> [TaskSummary] {
+        tasks.filter { projectIDs.contains($0.projectID) }
     }
 
     func createTask(_ task: NewTask, inProject projectID: Int64) -> TaskSummary {
@@ -196,12 +196,12 @@ private actor UITestVikunjaService: VikunjaServing {
         return created
     }
 
-    func completeTask(id: Int64) throws -> TaskSummary {
+    func setTaskCompletion(id: Int64, isDone: Bool) throws -> TaskSummary {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else {
             throw ServiceError.invalidResponse
         }
-        let existing = tasks.remove(at: index)
-        return TaskSummary(
+        let existing = tasks[index]
+        let updated = TaskSummary(
             id: existing.id,
             title: existing.title,
             projectID: existing.projectID,
@@ -212,10 +212,13 @@ private actor UITestVikunjaService: VikunjaServing {
             repeatAfter: existing.repeatAfter,
             repeatMode: existing.repeatMode,
             updatedAt: .now,
-            isDone: true,
+            completedAt: isDone ? .now : nil,
+            isDone: isDone,
             isPinned: existing.isPinned,
             canWrite: existing.canWrite
         )
+        tasks[index] = updated
+        return updated
     }
 
     func setTaskPinned(id: Int64, isPinned: Bool) throws -> TaskSummary {

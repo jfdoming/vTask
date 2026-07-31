@@ -37,7 +37,7 @@ final class AppModelBehaviorTests: XCTestCase {
         defer { model.stop() }
         await model.start()
 
-        await model.complete(try XCTUnwrap(model.tasks.first))
+        await model.toggleCompletion(try XCTUnwrap(model.tasks.first))
 
         let completedTaskIDs = await service.completedTaskIDs()
         XCTAssertEqual(model.tasks, [readOnlyTask])
@@ -82,6 +82,28 @@ final class AppModelBehaviorTests: XCTestCase {
 
         XCTAssertEqual(model.tasks.map(\.id), [recovered.id])
         XCTAssertNil(model.errorMessage)
+    }
+
+    func testFailedRefreshStillExpiresCompletedTasksLocally() async throws {
+        var now = Date(timeIntervalSince1970: 1_900_000_000)
+        let open = makeTask(id: 22)
+        let completed = makeTask(
+            id: 23,
+            completedAt: now.addingTimeInterval(-299),
+            isDone: true
+        )
+        let service = BehaviorFakeVikunjaService(tasks: [open, completed])
+        let model = try makeConfiguredModel(service: service, now: { now })
+        defer { model.stop() }
+        await model.start()
+        XCTAssertEqual(model.tasks.map(\.id), [open.id, completed.id])
+
+        now.addTimeInterval(2)
+        await service.setFetchError(.networkUnavailable)
+        await model.refresh()
+
+        XCTAssertEqual(model.tasks.map(\.id), [open.id])
+        XCTAssertNotNil(model.errorMessage)
     }
 
     func testWhitespaceQuickEntryTitleIsRejectedWithoutMutation() async throws {
@@ -181,7 +203,8 @@ final class AppModelBehaviorTests: XCTestCase {
         service: BehaviorFakeVikunjaService,
         selectedProjectIDs: Set<Int64> = [1],
         defaultProjectID: Int64 = 1,
-        applicationMonitor: BehaviorFakeApplicationMonitor = BehaviorFakeApplicationMonitor()
+        applicationMonitor: BehaviorFakeApplicationMonitor = BehaviorFakeApplicationMonitor(),
+        now: @escaping () -> Date = Date.init
     ) throws -> AppModel {
         let suiteName = "AppModelBehaviorTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -198,6 +221,7 @@ final class AppModelBehaviorTests: XCTestCase {
             preferencesStore: preferences,
             applicationMonitor: applicationMonitor,
             launchAtLoginService: BehaviorFakeLaunchAtLoginService(),
+            now: now,
             serviceFactory: { _, _ in service }
         )
     }
@@ -205,13 +229,17 @@ final class AppModelBehaviorTests: XCTestCase {
     private func makeTask(
         id: Int64,
         projectID: Int64 = 1,
-        canWrite: Bool = true
+        canWrite: Bool = true,
+        completedAt: Date? = nil,
+        isDone: Bool = false
     ) -> TaskSummary {
         TaskSummary(
             id: id,
             title: "Task \(id)",
             projectID: projectID,
             projectTitle: "Project \(projectID)",
+            completedAt: completedAt,
+            isDone: isDone,
             canWrite: canWrite
         )
     }
@@ -319,13 +347,13 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
         ]
     }
 
-    func fetchOpenTasks(projectIDs: Set<Int64>) async throws -> [TaskSummary] {
+    func fetchTaskQueue(projectIDs: Set<Int64>) async throws -> [TaskSummary] {
         numberOfFetches += 1
         if let fetchGate {
             await fetchGate.wait()
         }
         if let fetchError { throw fetchError }
-        return tasks.filter { projectIDs.contains($0.projectID) && !$0.isDone }
+        return tasks.filter { projectIDs.contains($0.projectID) }
     }
 
     func createTask(_ task: NewTask, inProject projectID: Int64) async throws -> TaskSummary {
@@ -342,12 +370,12 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
         return created
     }
 
-    func completeTask(id: Int64) async throws -> TaskSummary {
+    func setTaskCompletion(id: Int64, isDone: Bool) async throws -> TaskSummary {
         completionIDs.append(id)
         guard let task = tasks.first(where: { $0.id == id }) else {
             throw ServiceError.invalidResponse
         }
-        return TaskSummary(
+        let updated = TaskSummary(
             id: task.id,
             title: task.title,
             projectID: task.projectID,
@@ -355,10 +383,15 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
             dueDate: task.dueDate,
             priority: task.priority,
             updatedAt: .now,
-            isDone: true,
+            completedAt: isDone ? .now : nil,
+            isDone: isDone,
             isPinned: task.isPinned,
             canWrite: task.canWrite
         )
+        if let index = tasks.firstIndex(where: { $0.id == id }) {
+            tasks[index] = updated
+        }
+        return updated
     }
 
     func setTaskPinned(id: Int64, isPinned: Bool) async throws -> TaskSummary {

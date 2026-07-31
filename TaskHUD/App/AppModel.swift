@@ -124,6 +124,7 @@ final class AppModel {
     private let launchAtLoginService: any LaunchAtLoginServicing
     private let visibilityPolicy: VisibilityPolicy
     private let serviceFactory: ServiceFactory
+    private let now: () -> Date
 
     private var service: (any VikunjaServing)?
     private var pendingService: (any VikunjaServing)?
@@ -140,6 +141,7 @@ final class AppModel {
         applicationMonitor: any ApplicationMonitoring,
         launchAtLoginService: any LaunchAtLoginServicing,
         visibilityPolicy: VisibilityPolicy = VisibilityPolicy(),
+        now: @escaping () -> Date = Date.init,
         serviceFactory: @escaping ServiceFactory = { origin, token in
             try VikunjaService(serverOrigin: origin, token: token)
         }
@@ -149,6 +151,7 @@ final class AppModel {
         self.applicationMonitor = applicationMonitor
         self.launchAtLoginService = launchAtLoginService
         self.visibilityPolicy = visibilityPolicy
+        self.now = now
         self.serviceFactory = serviceFactory
         syncDraftsFromPreferences()
     }
@@ -179,7 +182,15 @@ final class AppModel {
     }
 
     var pinnedTasks: [TaskSummary] {
-        tasks.filter(\.isPinned)
+        openTasks.filter(\.isPinned)
+    }
+
+    var openTasks: [TaskSummary] {
+        tasks.filter { !$0.isDone }
+    }
+
+    var recentlyCompletedTasks: [TaskSummary] {
+        tasks.filter(\.isDone)
     }
 
     var canSubmitQuickEntry: Bool {
@@ -341,6 +352,7 @@ final class AppModel {
         let selectedIDs = preferencesStore.snapshot.selectedProjectIDs
         guard !selectedIDs.isEmpty else { return }
 
+        pruneExpiredCompletedTasks()
         isRefreshing = true
         defer {
             isRefreshing = false
@@ -348,18 +360,26 @@ final class AppModel {
         }
 
         do {
-            let fetched = try await service.fetchOpenTasks(projectIDs: selectedIDs)
+            let fetched = try await service.fetchTaskQueue(projectIDs: selectedIDs)
+            let currentDate = now()
             tasks = TaskOrdering.sorted(
-                fetched.filter { selectedIDs.contains($0.projectID) && !$0.isDone }
+                fetched.filter {
+                    selectedIDs.contains($0.projectID)
+                        && Self.shouldDisplay($0, at: currentDate)
+                }
             )
             hasLoadedTasks = true
             errorMessage = nil
         } catch {
-            present(error)
+            if hasLoadedTasks {
+                errorMessage = "Couldn’t refresh. Showing the last successful result."
+            } else {
+                present(error)
+            }
         }
     }
 
-    func complete(_ task: TaskSummary) async {
+    func toggleCompletion(_ task: TaskSummary) async {
         guard task.canWrite,
               mutatingTaskID == nil,
               let service
@@ -369,10 +389,16 @@ final class AppModel {
         contentDidChange?(.immediate)
 
         do {
-            let updated = try await service.completeTask(id: task.id)
+            var updated = try await service.setTaskCompletion(
+                id: task.id,
+                isDone: !task.isDone
+            )
+            if updated.isDone, updated.completedAt == nil {
+                updated = updated.withCompletedAt(now())
+            }
             tasks.removeAll { $0.id == task.id }
-            if !updated.isDone,
-               preferencesStore.snapshot.selectedProjectIDs.contains(updated.projectID) {
+            if preferencesStore.snapshot.selectedProjectIDs.contains(updated.projectID),
+               Self.shouldDisplay(updated, at: now()) {
                 tasks.append(updated)
             }
             tasks = TaskOrdering.sorted(tasks)
@@ -388,7 +414,8 @@ final class AppModel {
     }
 
     func togglePinned(_ task: TaskSummary) async {
-        guard task.canWrite,
+        guard !task.isDone,
+              task.canWrite,
               mutatingTaskID == nil,
               let service
         else { return }
@@ -403,8 +430,8 @@ final class AppModel {
                 isPinned: !task.isPinned
             )
             tasks.removeAll { $0.id == task.id }
-            if !updated.isDone,
-               preferencesStore.snapshot.selectedProjectIDs.contains(updated.projectID) {
+            if preferencesStore.snapshot.selectedProjectIDs.contains(updated.projectID),
+               Self.shouldDisplay(updated, at: now()) {
                 tasks.append(updated)
             }
             tasks = TaskOrdering.sorted(tasks)
@@ -787,6 +814,20 @@ final class AppModel {
         }
     }
 
+    private func pruneExpiredCompletedTasks() {
+        let currentDate = now()
+        tasks.removeAll { task in
+            task.isDone && !Self.shouldDisplay(task, at: currentDate)
+        }
+    }
+
+    private static func shouldDisplay(_ task: TaskSummary, at date: Date) -> Bool {
+        guard task.isDone else { return true }
+        guard let completedAt = task.completedAt else { return false }
+        let age = date.timeIntervalSince(completedAt)
+        return age >= 0 && age < TaskSummary.recentCompletionInterval
+    }
+
     private func present(_ error: Error) {
         if let localized = error as? any LocalizedError,
            let description = localized.errorDescription,
@@ -809,6 +850,21 @@ final class AppModel {
 enum TaskOrdering {
     static func sorted(_ tasks: [TaskSummary]) -> [TaskSummary] {
         tasks.sorted { lhs, rhs in
+            if lhs.isDone != rhs.isDone {
+                return !lhs.isDone
+            }
+            if lhs.isDone {
+                switch (lhs.completedAt, rhs.completedAt) {
+                case let (left?, right?) where left != right:
+                    return left > right
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                default:
+                    return lhs.id < rhs.id
+                }
+            }
             if lhs.isPinned != rhs.isPinned {
                 return lhs.isPinned
             }
@@ -826,5 +882,26 @@ enum TaskOrdering {
                 return lhs.id < rhs.id
             }
         }
+    }
+}
+
+private extension TaskSummary {
+    func withCompletedAt(_ completedAt: Date) -> TaskSummary {
+        TaskSummary(
+            id: id,
+            title: title,
+            projectID: projectID,
+            projectTitle: projectTitle,
+            identifier: identifier,
+            dueDate: dueDate,
+            priority: priority,
+            repeatAfter: repeatAfter,
+            repeatMode: repeatMode,
+            updatedAt: updatedAt,
+            completedAt: completedAt,
+            isDone: isDone,
+            isPinned: isPinned,
+            canWrite: canWrite
+        )
     }
 }

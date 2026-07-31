@@ -204,7 +204,7 @@ actor StubAPIClient: APIProtocol {
                 )
             } else {
                 responseTask = completedTask ?? Components.Schemas.Task(
-                    done: true,
+                    done: patch.done,
                     id: input.path.projecttask,
                     projectId: 1,
                     title: "Completed task"
@@ -277,10 +277,12 @@ func wireTask(
     repeatAfter: Int64 = 0,
     repeatMode: Int64 = 0,
     isPinned: Bool = false,
+    completedAt: Date? = nil,
     updated: Date? = nil
 ) -> Components.Schemas.Task {
     .init(
         done: done,
+        doneAt: completedAt,
         dueDate: dueDate,
         id: id,
         identifier: "TASK-\(id)",

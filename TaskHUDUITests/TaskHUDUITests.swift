@@ -17,7 +17,7 @@ final class TaskHUDUITests: XCTestCase {
     }
 
     @MainActor
-    func testCompletingTaskRemovesItFromQueue() {
+    func testRecentCompletionCanBeUnmarked() {
         let app = launchApp()
         defer { app.terminate() }
         let firstTask = app.groups["taskhud.task.1"]
@@ -25,18 +25,26 @@ final class TaskHUDUITests: XCTestCase {
 
         app.buttons["taskhud.complete.1"].click()
 
-        let removed = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == false"),
-            object: firstTask
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [removed], timeout: 3), .completed)
-
         let nextTask = app.buttons["taskhud.complete.4"]
         let visible = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true"),
             object: nextTask
         )
         XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 3), .completed)
+
+        app.scrollViews["taskhud.queue"].swipeUp()
+        XCTAssertTrue(firstTask.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["taskhud.completed.1"].waitForExistence(timeout: 3))
+
+        let unmarkButton = app.buttons["taskhud.complete.1"]
+        XCTAssertTrue(unmarkButton.waitForExistence(timeout: 3))
+        XCTAssertEqual(unmarkButton.label, "Unmark complete")
+        unmarkButton.click()
+
+        let reopenedButton = app.buttons["taskhud.complete.1"]
+        XCTAssertTrue(reopenedButton.waitForExistence(timeout: 3))
+        XCTAssertEqual(reopenedButton.label, "Mark complete")
+        XCTAssertFalse(app.staticTexts["taskhud.completed.1"].exists)
     }
 
     @MainActor

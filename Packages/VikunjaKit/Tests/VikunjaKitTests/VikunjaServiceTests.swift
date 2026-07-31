@@ -82,7 +82,7 @@ final class VikunjaServiceTests: XCTestCase {
         XCTAssertTrue(requestedProjectPermissions)
     }
 
-    func testTaskFetchFiltersPaginatesNormalizesAndSortsPinnedTasksFirst() async throws {
+    func testTaskQueueFetchIncludesRecentCompletionsAndSortsThemAfterOpenTasks() async throws {
         let yearOne = try XCTUnwrap(
             Calendar(identifier: .gregorian).date(from: DateComponents(
                 calendar: Calendar(identifier: .gregorian),
@@ -94,6 +94,8 @@ final class VikunjaServiceTests: XCTestCase {
         )
         let earlyDeadline = Date(timeIntervalSince1970: 1_800_000_000)
         let laterDeadline = Date(timeIntervalSince1970: 1_900_000_000)
+        let earlierCompletion = Date(timeIntervalSince1970: 1_999_999_800)
+        let laterCompletion = Date(timeIntervalSince1970: 1_999_999_900)
         let stub = StubAPIClient(
             infoBody: .init(maxItemsPerPage: 3, version: "v2.4.0"),
             projectPages: [[
@@ -117,16 +119,32 @@ final class VikunjaServiceTests: XCTestCase {
                     wireTask(id: 10, title: "Early B", projectID: 1, dueDate: earlyDeadline, priority: 3),
                     wireTask(id: 8, title: "Early A", projectID: 1, dueDate: earlyDeadline, priority: 3),
                     wireTask(id: 5, title: "Undated read only", projectID: 2, priority: 2),
+                    wireTask(
+                        id: 41,
+                        title: "Earlier completion",
+                        projectID: 1,
+                        done: true,
+                        isPinned: true,
+                        completedAt: earlierCompletion
+                    ),
+                    wireTask(
+                        id: 42,
+                        title: "Later completion",
+                        projectID: 1,
+                        done: true,
+                        completedAt: laterCompletion
+                    ),
                 ],
             ]
         )
         let service = VikunjaService(client: stub)
         _ = try await service.validateConnection()
 
-        let tasks = try await service.fetchOpenTasks(projectIDs: [2, 1])
+        let tasks = try await service.fetchTaskQueue(projectIDs: [2, 1])
 
-        XCTAssertEqual(tasks.map(\.id), [20, 8, 10, 30, 5])
+        XCTAssertEqual(tasks.map(\.id), [20, 8, 10, 30, 5, 42, 41])
         XCTAssertNil(tasks.first(where: { $0.id == 30 })?.dueDate)
+        XCTAssertEqual(tasks.first(where: { $0.id == 42 })?.completedAt, laterCompletion)
         XCTAssertEqual(tasks.first(where: { $0.id == 20 })?.projectTitle, "Work")
         XCTAssertTrue(try XCTUnwrap(tasks.first(where: { $0.id == 20 })).isPinned)
         XCTAssertTrue(try XCTUnwrap(tasks.first(where: { $0.id == 20 })).canWrite)
@@ -139,8 +157,8 @@ final class VikunjaServiceTests: XCTestCase {
         XCTAssertEqual(
             taskFilters,
             [
-                "done = false && project in 1, 2",
-                "done = false && project in 1, 2",
+                "(done = false || (done = true && done_at >= now-5m)) && project in 1, 2",
+                "(done = false || (done = true && done_at >= now-5m)) && project in 1, 2",
             ]
         )
     }
@@ -173,7 +191,7 @@ final class VikunjaServiceTests: XCTestCase {
             NewTask(title: "  Ship release  ", dueDate: deadline),
             inProject: 1
         )
-        let reconciled = try await service.completeTask(id: created.id)
+        let reconciled = try await service.setTaskCompletion(id: created.id, isDone: true)
 
         let capturedCreate = await stub.capturedCreate
         let capturedCompletedID = await stub.capturedCompletedID
@@ -257,7 +275,7 @@ final class VikunjaServiceTests: XCTestCase {
         )
         let service = VikunjaService(client: client)
 
-        let completed = try await service.completeTask(id: 42)
+        let completed = try await service.setTaskCompletion(id: 42, isDone: true)
         let capturedRequest = await transport.capturedRequest
         let captured = try XCTUnwrap(capturedRequest)
 
@@ -275,6 +293,28 @@ final class VikunjaServiceTests: XCTestCase {
         XCTAssertTrue(completed.isDone)
     }
 
+    func testRecentlyCompletedTaskCanBeReopened() async throws {
+        let stub = StubAPIClient(
+            completedTask: wireTask(
+                id: 42,
+                title: "Reopened task",
+                projectID: 1,
+                done: false
+            )
+        )
+        let service = VikunjaService(client: stub)
+
+        let reopened = try await service.setTaskCompletion(id: 42, isDone: false)
+
+        let capturedCompletedID = await stub.capturedCompletedID
+        let capturedPatchDone = await stub.capturedPatchDone
+        let capturedCompletionRemovesSubscription = await stub.capturedCompletionRemovesSubscription
+        XCTAssertEqual(capturedCompletedID, 42)
+        XCTAssertEqual(capturedPatchDone, false)
+        XCTAssertTrue(capturedCompletionRemovesSubscription)
+        XCTAssertFalse(reopened.isDone)
+    }
+
     func testRFC9457StatusMappingDoesNotExposeProblemDetail() async throws {
         let authStub = StubAPIClient(failure: .projects(status: 401))
         let authService = VikunjaService(client: authStub)
@@ -285,7 +325,7 @@ final class VikunjaServiceTests: XCTestCase {
         let serverStub = StubAPIClient(failure: .tasks(status: 500))
         let serverService = VikunjaService(client: serverStub)
         do {
-            _ = try await serverService.fetchOpenTasks(projectIDs: [1])
+            _ = try await serverService.fetchTaskQueue(projectIDs: [1])
             XCTFail("Expected an error")
         } catch let error as ServiceError {
             XCTAssertEqual(error, .server(statusCode: 500, message: ""))
@@ -295,7 +335,7 @@ final class VikunjaServiceTests: XCTestCase {
         let networkStub = StubAPIClient(failure: .networkTasks)
         let networkService = VikunjaService(client: networkStub)
         await assertServiceError(.networkUnavailable) {
-            _ = try await networkService.fetchOpenTasks(projectIDs: [1])
+            _ = try await networkService.fetchTaskQueue(projectIDs: [1])
         }
     }
 
@@ -339,7 +379,7 @@ final class VikunjaServiceTests: XCTestCase {
         let readStarted = AsyncSignal()
         let readTask = Task {
             await readStarted.signal()
-            return try await service.fetchOpenTasks(projectIDs: [1])
+            return try await service.fetchTaskQueue(projectIDs: [1])
         }
         await readStarted.wait()
         for _ in 0..<10 { await Task.yield() }
@@ -358,7 +398,7 @@ final class VikunjaServiceTests: XCTestCase {
         let service = VikunjaService(client: stub)
 
         await assertServiceError(.validation(message: "Select at least one project.")) {
-            _ = try await service.fetchOpenTasks(projectIDs: [])
+            _ = try await service.fetchTaskQueue(projectIDs: [])
         }
         await assertServiceError(.validation(message: "Enter a task title.")) {
             _ = try await service.createTask(NewTask(title: "  "), inProject: 1)

@@ -106,6 +106,8 @@ public struct ProjectSummary: Codable, Hashable, Identifiable, Sendable {
 
 /// A compact task representation independent from generated OpenAPI types.
 public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
+    public static let recentCompletionInterval: TimeInterval = 5 * 60
+
     public let id: Int64
     public let title: String
     public let projectID: Int64
@@ -116,6 +118,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
     public let repeatAfter: Int64
     public let repeatMode: Int
     public let updatedAt: Date?
+    public let completedAt: Date?
     public let isDone: Bool
     public let isPinned: Bool
     public let canWrite: Bool
@@ -131,6 +134,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
         repeatAfter: Int64 = 0,
         repeatMode: Int = 0,
         updatedAt: Date? = nil,
+        completedAt: Date? = nil,
         isDone: Bool = false,
         isPinned: Bool = false,
         canWrite: Bool = false
@@ -145,6 +149,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
         self.repeatAfter = repeatAfter
         self.repeatMode = repeatMode
         self.updatedAt = updatedAt
+        self.completedAt = completedAt
         self.isDone = isDone
         self.isPinned = isPinned
         self.canWrite = canWrite

@@ -9,7 +9,7 @@ struct TaskRowView: View {
     let isPinning: Bool
     let mutationBlocked: Bool
     let motionAnimation: Animation?
-    let complete: () -> Void
+    let toggleCompletion: () -> Void
     let togglePinned: () -> Void
 
     var body: some View {
@@ -19,24 +19,38 @@ struct TaskRowView: View {
                 isCompleting: isCompleting,
                 mutationBlocked: mutationBlocked,
                 motionAnimation: motionAnimation,
-                complete: complete
+                toggleCompletion: toggleCompletion
             )
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(task.title)
                     .font(.system(.body, design: .rounded, weight: .medium))
+                    .foregroundStyle(task.isDone ? .secondary : .primary)
+                    .strikethrough(task.isDone, color: .secondary)
                     .lineLimit(1)
 
                 HStack(spacing: 7) {
                     Label(task.projectTitle ?? "Project \(task.projectID)", systemImage: "folder")
                         .lineLimit(1)
 
-                    if let dueDate = task.dueDate {
+                    if task.isDone, let completedAt = task.completedAt {
+                        TimelineView(.periodic(from: .now, by: 30)) { context in
+                            Label(
+                                CompletionStatusText.string(
+                                    completedAt: completedAt,
+                                    now: context.date
+                                ),
+                                systemImage: "clock"
+                            )
+                            .foregroundStyle(.green)
+                            .accessibilityIdentifier("taskhud.completed.\(task.id)")
+                        }
+                    } else if let dueDate = task.dueDate {
                         Label(dueDate.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
                             .foregroundStyle(dueDate < .now ? .red : .secondary)
                     }
 
-                    if task.priority > 0 {
+                    if !task.isDone, task.priority > 0 {
                         Label("\(task.priority)", systemImage: "flag.fill")
                             .foregroundStyle(.orange)
                     }
@@ -47,19 +61,30 @@ struct TaskRowView: View {
 
             Spacer(minLength: 0)
 
-            TaskPinButton(
-                task: task,
-                isPinning: isPinning,
-                mutationBlocked: mutationBlocked,
-                motionAnimation: motionAnimation,
-                togglePinned: togglePinned
-            )
+            if !task.isDone {
+                TaskPinButton(
+                    task: task,
+                    isPinning: isPinning,
+                    mutationBlocked: mutationBlocked,
+                    motionAnimation: motionAnimation,
+                    togglePinned: togglePinned
+                )
+            }
         }
         .padding(.horizontal, 14)
         .frame(height: Self.rowHeight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("taskhud.task.\(task.id)")
+    }
+}
+
+enum CompletionStatusText {
+    static func string(completedAt: Date, now: Date) -> String {
+        let elapsed = max(0, now.timeIntervalSince(completedAt))
+        guard elapsed >= 60 else { return "Completed just now" }
+        let minutes = max(1, Int(elapsed / 60))
+        return "Completed \(minutes) min ago"
     }
 }
 
@@ -71,7 +96,7 @@ struct CompactTaskRowView: View {
     let isPinning: Bool
     let mutationBlocked: Bool
     let motionAnimation: Animation?
-    let complete: () -> Void
+    let toggleCompletion: () -> Void
     let togglePinned: () -> Void
 
     var body: some View {
@@ -81,7 +106,7 @@ struct CompactTaskRowView: View {
                 isCompleting: isCompleting,
                 mutationBlocked: mutationBlocked,
                 motionAnimation: motionAnimation,
-                complete: complete
+                toggleCompletion: toggleCompletion
             )
 
             Text(task.title)
@@ -121,16 +146,16 @@ private struct TaskCompletionButton: View {
     let isCompleting: Bool
     let mutationBlocked: Bool
     let motionAnimation: Animation?
-    let complete: () -> Void
+    let toggleCompletion: () -> Void
 
     var body: some View {
-        Button(action: complete) {
+        Button(action: toggleCompletion) {
             Group {
                 if isCompleting {
                     ProgressView()
                         .controlSize(.small)
                 } else {
-                    Image(systemName: "circle")
+                    Image(systemName: task.isDone ? "checkmark.circle.fill" : "circle")
                         .font(.title3)
                 }
             }
@@ -139,11 +164,23 @@ private struct TaskCompletionButton: View {
             .contentTransition(.opacity)
         }
         .buttonStyle(.plain)
-        .foregroundStyle(task.canWrite ? Color.accentColor : Color.secondary)
+        .foregroundStyle(controlColor)
         .disabled(mutationBlocked || !task.canWrite)
-        .help(task.canWrite ? "Mark complete" : "This project is read-only")
+        .help(helpText)
         .animation(motionAnimation, value: isCompleting)
+        .animation(motionAnimation, value: task.isDone)
+        .accessibilityLabel(helpText)
         .accessibilityIdentifier("taskhud.complete.\(task.id)")
+    }
+
+    private var controlColor: Color {
+        guard task.canWrite else { return .secondary }
+        return task.isDone ? .green : .accentColor
+    }
+
+    private var helpText: String {
+        guard task.canWrite else { return "This project is read-only" }
+        return task.isDone ? "Unmark complete" : "Mark complete"
     }
 }
 
