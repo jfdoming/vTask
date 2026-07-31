@@ -31,36 +31,53 @@ final class HUDPanelControllerTests: XCTestCase {
             rootView: Color.clear.frame(width: 400, height: 300),
             frameStore: MemoryPanelFrameStore()
         )
+        let initialTopCenter = NSPoint(x: controller.frame.midX, y: controller.frame.maxY)
 
-        controller.setRootView(Color.clear.frame(width: 400, height: 40))
+        controller.setRootView(Color.clear.frame(width: 320, height: 40))
 
         XCTAssertEqual(controller.hostedContentTopOffset, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHorizontalCenterOffset, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
 
         controller.resizeToFitContent(animated: false)
 
+        XCTAssertEqual(controller.frame.width, 320, accuracy: 0.5)
         XCTAssertEqual(controller.frame.height, 40, accuracy: 0.5)
+        XCTAssertEqual(controller.frame.midX, initialTopCenter.x, accuracy: 0.5)
+        XCTAssertEqual(controller.frame.maxY, initialTopCenter.y, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHorizontalCenterOffset, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
 
         controller.setRootView(Color.clear.frame(width: 400, height: 300))
 
         XCTAssertEqual(controller.hostedContentTopOffset, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentHorizontalCenterOffset, 0, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
 
         controller.resizeToFitContent(animated: false)
 
+        XCTAssertEqual(controller.frame.width, 400, accuracy: 0.5)
         XCTAssertEqual(controller.frame.height, 300, accuracy: 0.5)
+        XCTAssertEqual(controller.frame.midX, initialTopCenter.x, accuracy: 0.5)
+        XCTAssertEqual(controller.frame.maxY, initialTopCenter.y, accuracy: 0.5)
 
-        controller.setRootView(Color.clear.frame(width: 400, height: 360))
+        controller.setRootView(Color.clear.frame(width: 440, height: 360))
         controller.resizeToFitContent(animated: false)
 
+        XCTAssertEqual(controller.frame.width, 440, accuracy: 0.5)
         XCTAssertEqual(controller.frame.height, 360, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentWidth, 440, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 360, accuracy: 0.5)
 
-        controller.setRootView(Color.clear.frame(width: 400, height: 40))
+        controller.setRootView(Color.clear.frame(width: 320, height: 40))
         controller.resizeToFitContent(animated: false)
 
+        XCTAssertEqual(controller.frame.width, 320, accuracy: 0.5)
         XCTAssertEqual(controller.frame.height, 40, accuracy: 0.5)
+        XCTAssertEqual(controller.hostedContentWidth, 440, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 360, accuracy: 0.5)
     }
 

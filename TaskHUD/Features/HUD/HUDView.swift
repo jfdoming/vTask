@@ -19,7 +19,7 @@ struct HUDView: View {
                 queueView
             }
         }
-        .frame(width: 400)
+        .frame(width: model.isCollapsed ? HUDLayout.collapsedWidth : HUDLayout.expandedWidth)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
@@ -28,7 +28,7 @@ struct HUDView: View {
         }
         .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
         .accessibilityIdentifier("taskhud.root")
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     private var loadingView: some View {
@@ -296,6 +296,8 @@ struct HUDView: View {
 }
 
 enum HUDLayout {
+    static let expandedWidth: CGFloat = 400
+    static let collapsedWidth: CGFloat = 320
     static let maximumVisibleTaskRows = 3
 
     static func queueHeight(taskCount: Int, rowHeight: CGFloat) -> CGFloat {
