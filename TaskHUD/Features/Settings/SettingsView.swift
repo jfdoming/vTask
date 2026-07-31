@@ -2,6 +2,7 @@ import SwiftUI
 
 struct TaskHUDSettingsView: View {
     @Bindable var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     var body: some View {
         TabView {
@@ -104,6 +105,20 @@ struct TaskHUDSettingsView: View {
 
                 if let message = model.launchAtLoginStatusMessage {
                     Label(message, systemImage: "gear.badge.questionmark")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Toggle(
+                    "Animate HUD changes",
+                    isOn: Binding(
+                        get: { model.interfaceAnimationsEnabled },
+                        set: { model.setInterfaceAnimationsEnabled($0) }
+                    )
+                )
+
+                if accessibilityReduceMotion {
+                    Text("macOS Reduce Motion is currently suppressing HUD animations.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

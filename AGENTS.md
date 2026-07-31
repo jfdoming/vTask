@@ -13,6 +13,7 @@ The v1 feature boundary is intentionally narrow:
 
 - Show tasks from user-selected projects.
 - Complete tasks; never interpret dismissal as deletion.
+- Pin tasks as Current using Vikunja's per-user favorite attribute.
 - Create a task in the configured default project with a title and optional due
   date/time.
 - Hide for declared games and manually excluded applications.
@@ -72,7 +73,9 @@ target without a manual `.pbxproj` edit.
 - Expanded task rows show title, project, localized due date, priority, and a
   completion control.
 - Collapsed task rows remain visible as compact single-line summaries with an
-  abbreviated due date.
+  abbreviated due date, and only Current tasks appear while collapsed.
+- Expanded queues place Current tasks first; preserve the normal task ordering
+  within the Current and remaining groups.
 - Add is an expanded-only full-width row at the bottom of the task list.
 - Quick Entry contains a required title and optional due date/time and always
   uses the configured default project. Return submits and Escape cancels.
@@ -85,8 +88,8 @@ target without a manual `.pbxproj` edit.
   successful response. Preserve the row and expose a retryable error on failure.
 - Disable all other mutation controls while a write is active. Read-only tasks
   keep their completion control disabled with an explanatory tooltip.
-- Sort by due date ascending, then undated tasks; break ties by priority
-  descending and ID ascending.
+- Sort Current tasks first, then by due date ascending with undated tasks last;
+  break ties by priority descending and ID ascending.
 
 ## Panel and Visibility Invariants
 
@@ -134,8 +137,10 @@ target without a manual `.pbxproj` edit.
   or task titles. Treat any temporary user-provided token as ephemeral and never
   place it in source, tests, fixtures, shell history, or documentation.
 - Diagnostics may include an operation, status, content type, error class,
-  decoding kind/path, or Keychain OSStatus. Do not stringify generated client
-  errors: their descriptions can contain request headers and response bodies.
+  numeric Vikunja error code, sanitized validation field/reason/value-type
+  categories, decoding kind/path, or Keychain OSStatus. Do not stringify
+  generated client errors: their descriptions can contain request headers and
+  response bodies.
 - Use normal TLS certificate validation. Do not add certificate bypasses.
 
 ## Build and Test

@@ -21,6 +21,7 @@ The service operations are deliberately narrow:
 - `fetchOpenTasks(projectIDs:)`
 - `createTask(_:inProject:)`
 - `completeTask(id:)`
+- `setTaskPinned(id:isPinned:)`
 
 Expand the hand-written domain boundary deliberately before exposing another API
 operation.
@@ -83,8 +84,13 @@ generated-client boundary.
   ID ascending.
 - Create only in the caller-supplied default project with a trimmed title and
   optional due date.
-- Completion is `PATCH /tasks/{id}` with merge-patch `{"done": true}`. Never
-  delete a task for dismissal.
+- Completion is `PATCH /tasks/{id}` with merge-patch `{"done": true}` plus the
+  same transient `subscription: null` compatibility field used by pinning.
+  Never delete a task for dismissal.
+- Pinning is one merge `PATCH /tasks/{id}` containing `is_favorite` and
+  `subscription: null`. The null removes Vikunja v2.4's incompatible read-only
+  subscription from AutoPatch's transient GET representation before its
+  internal validation; it does not alter the stored subscription.
 - Reconcile the task returned by completion. A repeating task may immediately be
   open again with a new due date.
 
@@ -105,7 +111,8 @@ can prove ordering. Avoid timing-only tests.
 
 `VikunjaDiagnostics` is payload-free compatibility logging. Allowed fields are a
 known context/operation, status code, content type, underlying error type,
-decoding kind, coding path, and a whitelisted reason. It must never log:
+sanitized validation field/reason/value-type categories, decoding kind, coding
+path, and a whitelisted reason. It must never log:
 
 - Tokens or authorization headers.
 - Request or response bodies.

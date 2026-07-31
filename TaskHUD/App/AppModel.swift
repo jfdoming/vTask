@@ -71,7 +71,13 @@ final class AppModel {
     private(set) var hasLoadedTasks = false
     var isConnecting = false
     var mutatingTaskID: Int64?
-    var errorMessage: String?
+    private(set) var pinningTaskID: Int64?
+    var errorMessage: String? {
+        didSet {
+            guard errorMessage != oldValue else { return }
+            contentDidChange?()
+        }
+    }
     var isCollapsed = false {
         didSet { contentDidChange?() }
     }
@@ -148,6 +154,10 @@ final class AppModel {
         return projectsByID[id]
     }
 
+    var pinnedTasks: [TaskSummary] {
+        tasks.filter(\.isPinned)
+    }
+
     var canSubmitQuickEntry: Bool {
         let title = quickEntryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         return !title.isEmpty
@@ -186,6 +196,10 @@ final class AppModel {
 
     var autoHideGames: Bool {
         preferencesStore.snapshot.autoHideGames
+    }
+
+    var interfaceAnimationsEnabled: Bool {
+        preferencesStore.snapshot.interfaceAnimationsEnabled
     }
 
     var launchAtLogin: Bool {
@@ -343,6 +357,40 @@ final class AppModel {
             contentDidChange?()
             await refresh()
         } catch {
+            mutatingTaskID = nil
+            present(error)
+            contentDidChange?()
+        }
+    }
+
+    func togglePinned(_ task: TaskSummary) async {
+        guard task.canWrite,
+              mutatingTaskID == nil,
+              let service
+        else { return }
+
+        mutatingTaskID = task.id
+        pinningTaskID = task.id
+        contentDidChange?()
+
+        do {
+            let updated = try await service.setTaskPinned(
+                id: task.id,
+                isPinned: !task.isPinned
+            )
+            tasks.removeAll { $0.id == task.id }
+            if !updated.isDone,
+               preferencesStore.snapshot.selectedProjectIDs.contains(updated.projectID) {
+                tasks.append(updated)
+            }
+            tasks = TaskOrdering.sorted(tasks)
+            errorMessage = nil
+            pinningTaskID = nil
+            mutatingTaskID = nil
+            contentDidChange?()
+            await refresh()
+        } catch {
+            pinningTaskID = nil
             mutatingTaskID = nil
             present(error)
             contentDidChange?()
@@ -601,6 +649,10 @@ final class AppModel {
         applyVisibility()
     }
 
+    func setInterfaceAnimationsEnabled(_ enabled: Bool) {
+        preferencesStore.setInterfaceAnimationsEnabled(enabled)
+    }
+
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             try launchAtLoginService.setEnabled(enabled)
@@ -727,6 +779,9 @@ final class AppModel {
 enum TaskOrdering {
     static func sorted(_ tasks: [TaskSummary]) -> [TaskSummary] {
         tasks.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned {
+                return lhs.isPinned
+            }
             switch (lhs.dueDate, rhs.dueDate) {
             case let (left?, right?) where left != right:
                 return left < right

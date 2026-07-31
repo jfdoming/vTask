@@ -2,6 +2,7 @@ import SwiftUI
 
 struct QuickEntryView: View {
     @Bindable var model: AppModel
+    let motionAnimation: Animation?
     @FocusState private var titleFocused: Bool
 
     var body: some View {
@@ -22,6 +23,7 @@ struct QuickEntryView: View {
                     displayedComponents: [.date, .hourAndMinute]
                 )
                 .datePickerStyle(.compact)
+                .transition(.opacity.combined(with: .move(edge: .top)))
                 .accessibilityIdentifier("taskhud.quickEntry.deadline")
             }
 
@@ -49,6 +51,7 @@ struct QuickEntryView: View {
             }
         }
         .padding(12)
+        .animation(motionAnimation, value: model.quickEntryHasDeadline)
         .onAppear { titleFocused = true }
         .onExitCommand { model.cancelQuickEntry() }
         .accessibilityIdentifier("taskhud.quickEntry")

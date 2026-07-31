@@ -61,17 +61,23 @@ final class TaskHUDUITests: XCTestCase {
     }
 
     @MainActor
-    func testCollapsedHUDKeepsCompactTasksAndHidesAddRow() {
+    func testCollapsedHUDShowsOnlyPinnedTasksAndHidesAddRow() {
         let app = launchApp()
         defer { app.terminate() }
+        XCTAssertTrue(app.groups["taskhud.task.2"].waitForExistence(timeout: 3))
+        let collapseButton = app.buttons["taskhud.collapse"]
+        let expandedHeaderY = collapseButton.frame.midY
 
-        app.buttons["taskhud.collapse"].click()
+        collapseButton.click()
 
         XCTAssertTrue(app.groups["taskhud.compactTask.1"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.groups["taskhud.compactTask.2"].exists)
         XCTAssertFalse(app.buttons["taskhud.add"].exists)
+        XCTAssertEqual(collapseButton.frame.midY, expandedHeaderY, accuracy: 1)
 
-        app.buttons["taskhud.collapse"].click()
+        collapseButton.click()
 
         XCTAssertTrue(app.buttons["taskhud.add"].waitForExistence(timeout: 3))
+        XCTAssertEqual(collapseButton.frame.midY, expandedHeaderY, accuracy: 1)
     }
 }

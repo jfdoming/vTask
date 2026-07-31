@@ -3,6 +3,8 @@ import VikunjaKit
 
 struct HUDView: View {
     @Bindable var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @State private var collapseRotationDegrees = 0.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,6 +20,7 @@ struct HUDView: View {
             }
         }
         .frame(width: 400)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(.ultraThinMaterial)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay {
@@ -49,11 +52,12 @@ struct HUDView: View {
                 expandedContent
             }
         }
+        .animation(nil, value: model.isCollapsed)
     }
 
     @ViewBuilder
     private var collapsedContent: some View {
-        if model.hasLoadedTasks, !model.tasks.isEmpty {
+        if model.hasLoadedTasks, !model.pinnedTasks.isEmpty {
             Divider().opacity(0.45)
             compactTaskQueue
         }
@@ -73,17 +77,24 @@ struct HUDView: View {
 
             Divider().opacity(0.45)
             if model.isQuickEntryPresented {
-                QuickEntryView(model: model)
+                QuickEntryView(model: model, motionAnimation: motionAnimation)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
             } else {
                 addTaskRow
+                    .transition(.opacity)
             }
 
             if let message = model.errorMessage {
                 ErrorBanner(message: message) {
                     model.errorMessage = nil
                 }
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
+        .animation(motionAnimation, value: model.hasLoadedTasks)
+        .animation(motionAnimation, value: model.tasks.map(\.id))
+        .animation(motionAnimation, value: model.isQuickEntryPresented)
+        .animation(motionAnimation, value: model.errorMessage != nil)
     }
 
     private var header: some View {
@@ -110,15 +121,28 @@ struct HUDView: View {
             .accessibilityIdentifier("taskhud.refresh")
 
             HUDIconButton(
-                systemName: model.isCollapsed ? "chevron.down" : "chevron.up",
-                help: model.isCollapsed ? "Expand" : "Collapse"
+                systemName: "chevron.up",
+                help: model.isCollapsed ? "Expand" : "Collapse",
+                rotationDegrees: collapseRotationDegrees
             ) {
-                model.toggleCollapsed()
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
+                    model.toggleCollapsed()
+                }
             }
             .accessibilityIdentifier("taskhud.collapse")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 3)
+        .onAppear {
+            collapseRotationDegrees = model.isCollapsed ? -90 : 0
+        }
+        .onChange(of: model.isCollapsed) { _, isCollapsed in
+            withAnimation(motionAnimation) {
+                collapseRotationDegrees = isCollapsed ? -90 : 0
+            }
+        }
     }
 
     private var expandedTaskQueue: some View {
@@ -127,10 +151,15 @@ struct HUDView: View {
                 ForEach(model.tasks) { task in
                     TaskRowView(
                         task: task,
-                        isMutating: model.mutatingTaskID == task.id,
+                        isCompleting: model.mutatingTaskID == task.id
+                            && model.pinningTaskID != task.id,
+                        isPinning: model.pinningTaskID == task.id,
                         mutationBlocked: model.mutatingTaskID != nil,
-                        complete: { Task { await model.complete(task) } }
+                        motionAnimation: motionAnimation,
+                        complete: { Task { await model.complete(task) } },
+                        togglePinned: { Task { await model.togglePinned(task) } }
                     )
+                    .transition(taskRowTransition)
                     .overlay(alignment: .bottom) {
                         if task.id != model.tasks.last?.id {
                             Divider()
@@ -149,15 +178,20 @@ struct HUDView: View {
     private var compactTaskQueue: some View {
         ScrollView(.vertical) {
             LazyVStack(spacing: 0) {
-                ForEach(model.tasks) { task in
+                ForEach(model.pinnedTasks) { task in
                     CompactTaskRowView(
                         task: task,
-                        isMutating: model.mutatingTaskID == task.id,
+                        isCompleting: model.mutatingTaskID == task.id
+                            && model.pinningTaskID != task.id,
+                        isPinning: model.pinningTaskID == task.id,
                         mutationBlocked: model.mutatingTaskID != nil,
-                        complete: { Task { await model.complete(task) } }
+                        motionAnimation: motionAnimation,
+                        complete: { Task { await model.complete(task) } },
+                        togglePinned: { Task { await model.togglePinned(task) } }
                     )
+                    .transition(taskRowTransition)
                     .overlay(alignment: .bottom) {
-                        if task.id != model.tasks.last?.id {
+                        if task.id != model.pinnedTasks.last?.id {
                             Divider()
                                 .padding(.leading, 48)
                                 .opacity(0.35)
@@ -166,8 +200,9 @@ struct HUDView: View {
                 }
             }
         }
-        .scrollIndicators(model.tasks.count > 3 ? .visible : .hidden)
+        .scrollIndicators(model.pinnedTasks.count > 3 ? .visible : .hidden)
         .frame(height: compactQueueHeight)
+        .animation(motionAnimation, value: model.pinnedTasks.map(\.id))
         .accessibilityIdentifier("taskhud.compactQueue")
     }
 
@@ -176,7 +211,10 @@ struct HUDView: View {
     }
 
     private var compactQueueHeight: CGFloat {
-        HUDLayout.queueHeight(taskCount: model.tasks.count, rowHeight: CompactTaskRowView.rowHeight)
+        HUDLayout.queueHeight(
+            taskCount: model.pinnedTasks.count,
+            rowHeight: CompactTaskRowView.rowHeight
+        )
     }
 
     private var addTaskRow: some View {
@@ -202,7 +240,23 @@ struct HUDView: View {
 
     private var taskCountTitle: String {
         guard model.hasLoadedTasks else { return "Tasks" }
-        return model.tasks.count == 1 ? "1 task" : "\(model.tasks.count) tasks"
+        let taskCount = model.tasks.count == 1 ? "1 task" : "\(model.tasks.count) tasks"
+        return "\(taskCount) · \(model.pinnedTasks.count) current"
+    }
+
+    private var motionAnimation: Animation? {
+        guard MotionPolicy.allowsAnimations(
+            userEnabled: model.interfaceAnimationsEnabled,
+            reduceMotion: accessibilityReduceMotion
+        ) else { return nil }
+        return .easeInOut(duration: 0.18)
+    }
+
+    private var taskRowTransition: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .move(edge: .top)),
+            removal: .opacity.combined(with: .scale(scale: 0.98))
+        )
     }
 
     private var initialTaskLoadState: some View {
@@ -252,12 +306,26 @@ enum HUDLayout {
 private struct HUDIconButton: View {
     let systemName: String
     let help: String
+    let rotationDegrees: Double
     let action: () -> Void
+
+    init(
+        systemName: String,
+        help: String,
+        rotationDegrees: Double = 0,
+        action: @escaping () -> Void
+    ) {
+        self.systemName = systemName
+        self.help = help
+        self.rotationDegrees = rotationDegrees
+        self.action = action
+    }
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
                 .frame(width: 18, height: 18)
+                .rotationEffect(.degrees(rotationDegrees), anchor: .center)
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }

@@ -7,6 +7,7 @@ public protocol VikunjaServing: Sendable {
     func fetchOpenTasks(projectIDs: Set<Int64>) async throws -> [TaskSummary]
     func createTask(_ task: NewTask, inProject projectID: Int64) async throws -> TaskSummary
     func completeTask(id: Int64) async throws -> TaskSummary
+    func setTaskPinned(id: Int64, isPinned: Bool) async throws -> TaskSummary
 }
 
 /// Actionable errors which intentionally omit credentials and response payloads.

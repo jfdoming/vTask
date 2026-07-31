@@ -215,7 +215,13 @@ public actor VikunjaService: VikunjaServing {
         defer { endWrite() }
 
         do {
-            let patch = Operations.PatchTasksRead.Input.Body.ApplicationMergePatchJsonPayload(done: true)
+            let removedSubscription = try OpenAPIValueContainer(
+                unvalidatedValue: NSNull()
+            )
+            let patch = Operations.PatchTasksRead.Input.Body.ApplicationMergePatchJsonPayload(
+                done: true,
+                subscription: removedSubscription
+            )
             let response = try await client.patchTasksRead(
                 path: .init(projecttask: id),
                 body: .applicationMergePatchJson(patch)
@@ -231,6 +237,47 @@ public actor VikunjaService: VikunjaServing {
             }
         } catch {
             throw Self.publicError(from: error, context: "complete-task")
+        }
+    }
+
+    public func setTaskPinned(id: Int64, isPinned: Bool) async throws -> TaskSummary {
+        guard id > 0 else {
+            throw ServiceError.validation(message: "The selected task is invalid.")
+        }
+
+        await beginWrite()
+        defer { endWrite() }
+
+        do {
+            VikunjaDiagnostics.pinRequest(isPinned: isPinned)
+            let removedSubscription = try OpenAPIValueContainer(
+                unvalidatedValue: NSNull()
+            )
+            let patch = Operations.PatchTasksRead.Input.Body.ApplicationMergePatchJsonPayload(
+                isFavorite: isPinned,
+                subscription: removedSubscription
+            )
+            let response = try await client.patchTasksRead(
+                path: .init(projecttask: id),
+                body: .applicationMergePatchJson(patch)
+            )
+            switch response {
+            case .ok(let success):
+                VikunjaDiagnostics.pinResponseAccepted()
+                return try mapTask(try success.body.json)
+            case .default(let statusCode, let failure):
+                let problem = try failure.body.applicationProblemJson
+                VikunjaDiagnostics.pinResponseRejected(
+                    statusCode: statusCode,
+                    problem: problem
+                )
+                throw Self.serviceError(
+                    statusCode: statusCode,
+                    problem: problem
+                )
+            }
+        } catch {
+            throw Self.publicError(from: error, context: "set-task-pinned")
         }
     }
 }
@@ -362,12 +409,16 @@ private extension VikunjaService {
             repeatMode: Int(clamping: wireTask.repeatMode ?? 0),
             updatedAt: wireTask.updated,
             isDone: wireTask.done ?? false,
+            isPinned: wireTask.isFavorite ?? false,
             canWrite: project?.canWrite ?? false
         )
     }
 
     static func sortedForHUD(_ tasks: [TaskSummary]) -> [TaskSummary] {
         tasks.sorted { left, right in
+            if left.isPinned != right.isPinned {
+                return left.isPinned
+            }
             switch (left.dueDate, right.dueDate) {
             case let (leftDate?, rightDate?) where leftDate != rightDate:
                 return leftDate < rightDate

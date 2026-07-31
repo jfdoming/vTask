@@ -5,16 +5,20 @@ struct TaskRowView: View {
     static let rowHeight: CGFloat = 62
 
     let task: TaskSummary
-    let isMutating: Bool
+    let isCompleting: Bool
+    let isPinning: Bool
     let mutationBlocked: Bool
+    let motionAnimation: Animation?
     let complete: () -> Void
+    let togglePinned: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             TaskCompletionButton(
                 task: task,
-                isMutating: isMutating,
+                isCompleting: isCompleting,
                 mutationBlocked: mutationBlocked,
+                motionAnimation: motionAnimation,
                 complete: complete
             )
 
@@ -42,6 +46,14 @@ struct TaskRowView: View {
             }
 
             Spacer(minLength: 0)
+
+            TaskPinButton(
+                task: task,
+                isPinning: isPinning,
+                mutationBlocked: mutationBlocked,
+                motionAnimation: motionAnimation,
+                togglePinned: togglePinned
+            )
         }
         .padding(.horizontal, 14)
         .frame(height: Self.rowHeight)
@@ -55,16 +67,20 @@ struct CompactTaskRowView: View {
     static let rowHeight: CGFloat = 40
 
     let task: TaskSummary
-    let isMutating: Bool
+    let isCompleting: Bool
+    let isPinning: Bool
     let mutationBlocked: Bool
+    let motionAnimation: Animation?
     let complete: () -> Void
+    let togglePinned: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             TaskCompletionButton(
                 task: task,
-                isMutating: isMutating,
+                isCompleting: isCompleting,
                 mutationBlocked: mutationBlocked,
+                motionAnimation: motionAnimation,
                 complete: complete
             )
 
@@ -83,6 +99,14 @@ struct CompactTaskRowView: View {
                 .foregroundStyle(dueDate < .now ? .red : .secondary)
                 .fixedSize()
             }
+
+            TaskPinButton(
+                task: task,
+                isPinning: isPinning,
+                mutationBlocked: mutationBlocked,
+                motionAnimation: motionAnimation,
+                togglePinned: togglePinned
+            )
         }
         .padding(.horizontal, 10)
         .frame(height: Self.rowHeight)
@@ -94,14 +118,15 @@ struct CompactTaskRowView: View {
 
 private struct TaskCompletionButton: View {
     let task: TaskSummary
-    let isMutating: Bool
+    let isCompleting: Bool
     let mutationBlocked: Bool
+    let motionAnimation: Animation?
     let complete: () -> Void
 
     var body: some View {
         Button(action: complete) {
             Group {
-                if isMutating {
+                if isCompleting {
                     ProgressView()
                         .controlSize(.small)
                 } else {
@@ -111,11 +136,51 @@ private struct TaskCompletionButton: View {
             }
             .frame(width: 30, height: 30)
             .contentShape(Rectangle())
+            .contentTransition(.opacity)
         }
         .buttonStyle(.plain)
         .foregroundStyle(task.canWrite ? Color.accentColor : Color.secondary)
         .disabled(mutationBlocked || !task.canWrite)
         .help(task.canWrite ? "Mark complete" : "This project is read-only")
+        .animation(motionAnimation, value: isCompleting)
         .accessibilityIdentifier("taskhud.complete.\(task.id)")
+    }
+}
+
+private struct TaskPinButton: View {
+    let task: TaskSummary
+    let isPinning: Bool
+    let mutationBlocked: Bool
+    let motionAnimation: Animation?
+    let togglePinned: () -> Void
+
+    var body: some View {
+        Button(action: togglePinned) {
+            Group {
+                if isPinning {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(systemName: task.isPinned ? "pin.fill" : "pin")
+                        .font(.body)
+                }
+            }
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
+            .contentTransition(.opacity)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(task.canWrite && task.isPinned ? Color.accentColor : Color.secondary)
+        .disabled(mutationBlocked || !task.canWrite)
+        .help(helpText)
+        .animation(motionAnimation, value: isPinning)
+        .animation(motionAnimation, value: task.isPinned)
+        .accessibilityLabel(helpText)
+        .accessibilityIdentifier("taskhud.pin.\(task.id)")
+    }
+
+    private var helpText: String {
+        guard task.canWrite else { return "This project is read-only" }
+        return task.isPinned ? "Remove from current" : "Make current"
     }
 }

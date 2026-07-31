@@ -1,4 +1,6 @@
 import Foundation
+import HTTPTypes
+import OpenAPIRuntime
 import XCTest
 @testable import VikunjaKit
 
@@ -80,7 +82,7 @@ final class VikunjaServiceTests: XCTestCase {
         XCTAssertTrue(requestedProjectPermissions)
     }
 
-    func testTaskFetchFiltersPaginatesNormalizesAndSortsForHUD() async throws {
+    func testTaskFetchFiltersPaginatesNormalizesAndSortsPinnedTasksFirst() async throws {
         let yearOne = try XCTUnwrap(
             Calendar(identifier: .gregorian).date(from: DateComponents(
                 calendar: Calendar(identifier: .gregorian),
@@ -100,7 +102,14 @@ final class VikunjaServiceTests: XCTestCase {
             ]],
             taskPages: [
                 [
-                    wireTask(id: 20, title: "Later", projectID: 1, dueDate: laterDeadline, priority: 1),
+                    wireTask(
+                        id: 20,
+                        title: "Later",
+                        projectID: 1,
+                        dueDate: laterDeadline,
+                        priority: 1,
+                        isPinned: true
+                    ),
                     wireTask(id: 30, title: "Sentinel", projectID: 1, dueDate: yearOne, priority: 5),
                     wireTask(id: 999, title: "Outside selection", projectID: 99, priority: 9),
                 ],
@@ -116,9 +125,10 @@ final class VikunjaServiceTests: XCTestCase {
 
         let tasks = try await service.fetchOpenTasks(projectIDs: [2, 1])
 
-        XCTAssertEqual(tasks.map(\.id), [8, 10, 20, 30, 5])
+        XCTAssertEqual(tasks.map(\.id), [20, 8, 10, 30, 5])
         XCTAssertNil(tasks.first(where: { $0.id == 30 })?.dueDate)
         XCTAssertEqual(tasks.first(where: { $0.id == 20 })?.projectTitle, "Work")
+        XCTAssertTrue(try XCTUnwrap(tasks.first(where: { $0.id == 20 })).isPinned)
         XCTAssertTrue(try XCTUnwrap(tasks.first(where: { $0.id == 20 })).canWrite)
         XCTAssertFalse(try XCTUnwrap(tasks.first(where: { $0.id == 5 })).canWrite)
         let taskRequestPages = await stub.taskRequestPages
@@ -168,6 +178,7 @@ final class VikunjaServiceTests: XCTestCase {
         let capturedCreate = await stub.capturedCreate
         let capturedCompletedID = await stub.capturedCompletedID
         let capturedPatchDone = await stub.capturedPatchDone
+        let capturedCompletionRemovesSubscription = await stub.capturedCompletionRemovesSubscription
         XCTAssertEqual(capturedCreate, CapturedCreate(
             projectID: 1,
             title: "Ship release",
@@ -175,10 +186,93 @@ final class VikunjaServiceTests: XCTestCase {
         ))
         XCTAssertEqual(capturedCompletedID, 501)
         XCTAssertEqual(capturedPatchDone, true)
+        XCTAssertTrue(capturedCompletionRemovesSubscription)
         XCTAssertEqual(reconciled.dueDate, nextDeadline)
         XCTAssertEqual(reconciled.repeatAfter, 86_400)
         XCTAssertFalse(reconciled.isDone, "Repeating tasks may reopen in the PATCH response")
         XCTAssertTrue(reconciled.canWrite)
+    }
+
+    func testPinningUsesFavoriteMergePatchAndRemovesTransientSubscription() async throws {
+        let stub = StubAPIClient(
+            projectPages: [[wireProject(id: 1, title: "Inbox", permission: 2)]],
+            pinnedTask: wireTask(
+                id: 42,
+                title: "Current task",
+                projectID: 1,
+                isPinned: true
+            )
+        )
+        let service = VikunjaService(client: stub)
+        _ = try await service.fetchProjects()
+
+        let pinned = try await service.setTaskPinned(id: 42, isPinned: true)
+
+        let capturedPinnedID = await stub.capturedPinnedID
+        let capturedPatchPinned = await stub.capturedPatchPinned
+        let capturedPatchDone = await stub.capturedPatchDone
+        let capturedPatchRemovesSubscription = await stub.capturedPatchRemovesSubscription
+        XCTAssertEqual(capturedPinnedID, 42)
+        XCTAssertEqual(capturedPatchPinned, true)
+        XCTAssertTrue(capturedPatchRemovesSubscription)
+        XCTAssertNil(capturedPatchDone)
+        XCTAssertTrue(pinned.isPinned)
+        XCTAssertFalse(pinned.isDone)
+        XCTAssertTrue(pinned.canWrite)
+    }
+
+    func testPinningSerializesMergePatchWorkaroundOnTheWire() async throws {
+        let transport = CapturingTaskPatchTransport()
+        let client = Client(
+            serverURL: try XCTUnwrap(URL(string: "https://tasks.example.test/api/v2")),
+            configuration: .init(dateTranscoder: VikunjaDateTranscoder()),
+            transport: transport
+        )
+        let service = VikunjaService(client: client)
+
+        let pinned = try await service.setTaskPinned(id: 42, isPinned: true)
+        let capturedRequest = await transport.capturedRequest
+        let captured = try XCTUnwrap(capturedRequest)
+
+        XCTAssertEqual(captured.method, .patch)
+        XCTAssertEqual(captured.path, "/tasks/42")
+        XCTAssertEqual(captured.operationID, "patch-tasks-read")
+        XCTAssertEqual(captured.contentType, "application/merge-patch+json; charset=utf-8")
+
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(captured.body.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(Set(json.keys), ["is_favorite", "subscription"])
+        XCTAssertEqual(json["is_favorite"] as? Bool, true)
+        XCTAssertTrue(json["subscription"] is NSNull)
+        XCTAssertTrue(pinned.isPinned)
+    }
+
+    func testCompletionSerializesMergePatchWorkaroundOnTheWire() async throws {
+        let transport = CapturingTaskPatchTransport()
+        let client = Client(
+            serverURL: try XCTUnwrap(URL(string: "https://tasks.example.test/api/v2")),
+            configuration: .init(dateTranscoder: VikunjaDateTranscoder()),
+            transport: transport
+        )
+        let service = VikunjaService(client: client)
+
+        let completed = try await service.completeTask(id: 42)
+        let capturedRequest = await transport.capturedRequest
+        let captured = try XCTUnwrap(capturedRequest)
+
+        XCTAssertEqual(captured.method, .patch)
+        XCTAssertEqual(captured.path, "/tasks/42")
+        XCTAssertEqual(captured.operationID, "patch-tasks-read")
+        XCTAssertEqual(captured.contentType, "application/merge-patch+json; charset=utf-8")
+
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(captured.body.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(Set(json.keys), ["done", "subscription"])
+        XCTAssertEqual(json["done"] as? Bool, true)
+        XCTAssertTrue(json["subscription"] is NSNull)
+        XCTAssertTrue(completed.isDone)
     }
 
     func testRFC9457StatusMappingDoesNotExposeProblemDetail() async throws {
@@ -269,6 +363,9 @@ final class VikunjaServiceTests: XCTestCase {
         await assertServiceError(.validation(message: "Enter a task title.")) {
             _ = try await service.createTask(NewTask(title: "  "), inProject: 1)
         }
+        await assertServiceError(.validation(message: "The selected task is invalid.")) {
+            _ = try await service.setTaskPinned(id: 0, isPinned: true)
+        }
         let taskRequestPages = await stub.taskRequestPages
         let capturedCreate = await stub.capturedCreate
         XCTAssertTrue(taskRequestPages.isEmpty)
@@ -287,6 +384,44 @@ final class VikunjaServiceTests: XCTestCase {
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
+    }
+}
+
+private struct CapturedPinRequest: Sendable {
+    let method: HTTPRequest.Method?
+    let path: String?
+    let operationID: String
+    let contentType: String?
+    let body: String
+}
+
+private actor CapturingTaskPatchTransport: ClientTransport {
+    private(set) var capturedRequest: CapturedPinRequest?
+
+    func send(
+        _ request: HTTPRequest,
+        body: HTTPBody?,
+        baseURL _: URL,
+        operationID: String
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        let bodyString: String
+        if let body {
+            bodyString = try await String(collecting: body, upTo: 4_096)
+        } else {
+            bodyString = ""
+        }
+        capturedRequest = CapturedPinRequest(
+            method: request.method,
+            path: request.path,
+            operationID: operationID,
+            contentType: request.headerFields[.contentType],
+            body: bodyString
+        )
+
+        var response = HTTPResponse(status: .ok)
+        response.headerFields[.contentType] = "application/json"
+        let responseBody = HTTPBody(#"{"done":true,"id":42,"is_favorite":true,"project_id":1,"title":"Current task"}"#)
+        return (response, responseBody)
     }
 }
 

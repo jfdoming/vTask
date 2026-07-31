@@ -5,11 +5,11 @@ import VikunjaKit
 
 @MainActor
 final class AppModelTests: XCTestCase {
-    func testStartLoadsOnlySelectedTasksInDeadlinePriorityOrder() async throws {
+    func testStartLoadsPinnedTasksFirstThenUsesDeadlinePriorityOrder() async throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let service = FakeVikunjaService(tasks: [
             task(id: 4, dueDate: nil, priority: 5),
-            task(id: 3, dueDate: now.addingTimeInterval(600), priority: 1),
+            task(id: 3, dueDate: now.addingTimeInterval(600), priority: 1, isPinned: true),
             task(id: 2, dueDate: now, priority: 2),
             task(id: 1, dueDate: now, priority: 4),
             task(id: 99, projectID: 99, dueDate: now.addingTimeInterval(-600), priority: 5),
@@ -18,7 +18,8 @@ final class AppModelTests: XCTestCase {
 
         await model.start()
 
-        XCTAssertEqual(model.tasks.map(\.id), [1, 2, 3, 4])
+        XCTAssertEqual(model.tasks.map(\.id), [3, 1, 2, 4])
+        XCTAssertEqual(model.pinnedTasks.map(\.id), [3])
         XCTAssertEqual(model.setupPhase, .ready)
         model.stop()
     }
@@ -35,6 +36,42 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.tasks.map(\.id), [1])
         XCTAssertEqual(model.errorMessage, ServiceError.networkUnavailable.errorDescription)
         XCTAssertNil(model.mutatingTaskID)
+        model.stop()
+    }
+
+    func testPinningReconcilesReturnedStateAndMovesTaskToCurrentGroup() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let service = FakeVikunjaService(tasks: [
+            task(id: 1, dueDate: now),
+            task(id: 2, dueDate: now.addingTimeInterval(600)),
+        ])
+        let model = try makeConfiguredModel(service: service)
+        await model.start()
+
+        await model.togglePinned(try XCTUnwrap(model.tasks.last))
+
+        let pinningRequests = await service.lastPinningRequest()
+        XCTAssertEqual(pinningRequests?.id, 2)
+        XCTAssertEqual(pinningRequests?.isPinned, true)
+        XCTAssertEqual(model.tasks.map(\.id), [2, 1])
+        XCTAssertEqual(model.pinnedTasks.map(\.id), [2])
+        XCTAssertNil(model.mutatingTaskID)
+        XCTAssertNil(model.pinningTaskID)
+        model.stop()
+    }
+
+    func testFailedPinningPreservesTaskAndSurfacesSafeError() async throws {
+        let service = FakeVikunjaService(tasks: [task(id: 1)])
+        await service.setPinningError(.networkUnavailable)
+        let model = try makeConfiguredModel(service: service)
+        await model.start()
+
+        await model.togglePinned(try XCTUnwrap(model.tasks.first))
+
+        XCTAssertFalse(try XCTUnwrap(model.tasks.first).isPinned)
+        XCTAssertEqual(model.errorMessage, ServiceError.networkUnavailable.errorDescription)
+        XCTAssertNil(model.mutatingTaskID)
+        XCTAssertNil(model.pinningTaskID)
         model.stop()
     }
 
@@ -101,6 +138,8 @@ final class AppModelTests: XCTestCase {
     func testCollapsingCancelsQuickEntryAndExpandingRestoresTheQueue() async throws {
         let model = try makeConfiguredModel(service: FakeVikunjaService(tasks: []))
         await model.start()
+        var keyInputStates: [Bool] = []
+        model.keyInputDidChange = { keyInputStates.append($0) }
         model.presentQuickEntry()
         model.quickEntryTitle = "Draft"
 
@@ -109,6 +148,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(model.isCollapsed)
         XCTAssertFalse(model.isQuickEntryPresented)
         XCTAssertTrue(model.quickEntryTitle.isEmpty)
+        XCTAssertEqual(keyInputStates, [true, false])
 
         model.toggleCollapsed()
 
@@ -140,7 +180,8 @@ final class AppModelTests: XCTestCase {
         id: Int64,
         projectID: Int64 = 1,
         dueDate: Date? = nil,
-        priority: Int = 0
+        priority: Int = 0,
+        isPinned: Bool = false
     ) -> TaskSummary {
         TaskSummary(
             id: id,
@@ -149,6 +190,7 @@ final class AppModelTests: XCTestCase {
             projectTitle: projectID == 1 ? "Selected" : "Other",
             dueDate: dueDate,
             priority: priority,
+            isPinned: isPinned,
             canWrite: true
         )
     }
@@ -203,10 +245,17 @@ private actor FakeVikunjaService: VikunjaServing {
         let projectID: Int64
     }
 
+    struct PinningRequest: Sendable {
+        let id: Int64
+        let isPinned: Bool
+    }
+
     private var tasks: [TaskSummary]
     private var completionError: ServiceError?
+    private var pinningError: ServiceError?
     private var completionOverride: TaskSummary?
     private var creation: Creation?
+    private var pinningRequest: PinningRequest?
     private var nextID: Int64 = 1_000
 
     init(tasks: [TaskSummary]) {
@@ -221,8 +270,16 @@ private actor FakeVikunjaService: VikunjaServing {
         completionOverride = task
     }
 
+    func setPinningError(_ error: ServiceError?) {
+        pinningError = error
+    }
+
     func lastCreation() -> Creation? {
         creation
+    }
+
+    func lastPinningRequest() -> PinningRequest? {
+        pinningRequest
     }
 
     func validateConnection() async throws -> InstanceInfo {
@@ -281,7 +338,34 @@ private actor FakeVikunjaService: VikunjaServing {
             priority: original.priority,
             updatedAt: .now,
             isDone: true,
+            isPinned: original.isPinned,
             canWrite: original.canWrite
         )
+    }
+
+    func setTaskPinned(id: Int64, isPinned: Bool) async throws -> TaskSummary {
+        pinningRequest = PinningRequest(id: id, isPinned: isPinned)
+        if let pinningError { throw pinningError }
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else {
+            throw ServiceError.invalidResponse
+        }
+        let original = tasks[index]
+        let updated = TaskSummary(
+            id: original.id,
+            title: original.title,
+            projectID: original.projectID,
+            projectTitle: original.projectTitle,
+            identifier: original.identifier,
+            dueDate: original.dueDate,
+            priority: original.priority,
+            repeatAfter: original.repeatAfter,
+            repeatMode: original.repeatMode,
+            updatedAt: .now,
+            isDone: original.isDone,
+            isPinned: isPinned,
+            canWrite: original.canWrite
+        )
+        tasks[index] = updated
+        return updated
     }
 }

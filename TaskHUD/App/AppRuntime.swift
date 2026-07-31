@@ -9,6 +9,7 @@ final class AppRuntime {
     let model: AppModel
     private let panelController: HUDPanelController
     private var hasStarted = false
+    private var pendingContentResizeTask: Task<Void, Never>?
 
     private init() {
         let preferences: PreferencesStore
@@ -42,7 +43,15 @@ final class AppRuntime {
             launchAtLoginService: SystemLaunchAtLoginService(),
             serviceFactory: serviceFactory
         )
-        let panelController = HUDPanelController(rootView: HUDView(model: model))
+        let panelController = HUDPanelController(
+            rootView: HUDView(model: model),
+            animationsAllowed: {
+                MotionPolicy.allowsAnimations(
+                    userEnabled: model.interfaceAnimationsEnabled,
+                    reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                )
+            }
+        )
 
         self.model = model
         self.panelController = panelController
@@ -58,12 +67,8 @@ final class AppRuntime {
         model.keyInputDidChange = { [weak panelController] acceptsInput in
             panelController?.setAcceptsKeyInput(acceptsInput)
         }
-        model.contentDidChange = { [weak panelController] in
-            Task { @MainActor in
-                // Wait one run-loop turn for SwiftUI to publish its new fitting size.
-                await Task.yield()
-                panelController?.resizeToFitContent()
-            }
+        model.contentDidChange = { [weak self] in
+            self?.scheduleContentResize()
         }
     }
 
@@ -74,7 +79,20 @@ final class AppRuntime {
     }
 
     func stop() {
+        pendingContentResizeTask?.cancel()
+        pendingContentResizeTask = nil
         model.stop()
+    }
+
+    private func scheduleContentResize() {
+        pendingContentResizeTask?.cancel()
+        pendingContentResizeTask = Task { @MainActor [weak self] in
+            // Wait one run-loop turn for SwiftUI to publish its new intrinsic size.
+            await Task.yield()
+            guard !Task.isCancelled, let self else { return }
+            panelController.resizeToFitContent(animated: false)
+            pendingContentResizeTask = nil
+        }
     }
 }
 
@@ -107,6 +125,7 @@ private actor UITestVikunjaService: VikunjaServing {
             projectTitle: "TaskHUD",
             dueDate: Date(timeIntervalSince1970: 1_700_000_000),
             priority: 4,
+            isPinned: true,
             canWrite: true
         ),
         TaskSummary(
@@ -185,7 +204,32 @@ private actor UITestVikunjaService: VikunjaServing {
             repeatMode: existing.repeatMode,
             updatedAt: .now,
             isDone: true,
+            isPinned: existing.isPinned,
             canWrite: existing.canWrite
         )
+    }
+
+    func setTaskPinned(id: Int64, isPinned: Bool) throws -> TaskSummary {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else {
+            throw ServiceError.invalidResponse
+        }
+        let existing = tasks[index]
+        let updated = TaskSummary(
+            id: existing.id,
+            title: existing.title,
+            projectID: existing.projectID,
+            projectTitle: existing.projectTitle,
+            identifier: existing.identifier,
+            dueDate: existing.dueDate,
+            priority: existing.priority,
+            repeatAfter: existing.repeatAfter,
+            repeatMode: existing.repeatMode,
+            updatedAt: .now,
+            isDone: existing.isDone,
+            isPinned: isPinned,
+            canWrite: existing.canWrite
+        )
+        tasks[index] = updated
+        return updated
     }
 }

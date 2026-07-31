@@ -214,6 +214,62 @@ final class SecurityAndURLTests: XCTestCase {
         XCTAssertFalse(diagnostic.contains(sensitiveDate))
     }
 
+    func testPinDiagnosticsExposeRequestAndSanitizedRejectionMetadataOnly() {
+        let sensitiveDetail = "Task Super Secret must have a title"
+        let sensitiveValue = "Super Secret"
+        let request = VikunjaDiagnostics.pinRequestMessage(isPinned: true)
+        let rejection = VikunjaDiagnostics.pinRejectionMessage(
+            statusCode: 422,
+            problem: .init(
+                code: 4010,
+                detail: sensitiveDetail,
+                errors: [.init(
+                    location: "body.title",
+                    message: sensitiveDetail,
+                    value: try? OpenAPIValueContainer(unvalidatedValue: sensitiveValue)
+                )],
+                status: 422,
+                title: sensitiveDetail
+            )
+        )
+
+        XCTAssertTrue(request.contains("operation=patch-tasks-read"))
+        XCTAssertTrue(request.contains("content_type=application/merge-patch+json;charset=utf-8"))
+        XCTAssertTrue(request.contains("body_type=object"))
+        XCTAssertTrue(request.contains("patch_fields=is_favorite,subscription"))
+        XCTAssertTrue(request.contains("subscription_action=remove"))
+        XCTAssertTrue(request.contains("desired_state=true"))
+        XCTAssertTrue(rejection.contains("status=422"))
+        XCTAssertTrue(rejection.contains("reported_status=422"))
+        XCTAssertTrue(rejection.contains("vikunja_code=4010"))
+        XCTAssertTrue(rejection.contains("validation_error_count=1"))
+        XCTAssertTrue(rejection.contains("validation_fields=title"))
+        XCTAssertTrue(rejection.contains("validation_reasons=unclassified"))
+        XCTAssertTrue(rejection.contains("validation_value_types=string"))
+        XCTAssertFalse(rejection.contains(sensitiveDetail))
+        XCTAssertFalse(rejection.contains(sensitiveValue))
+    }
+
+    func testPinDiagnosticsClassifyBodyShapeErrorsWithoutLoggingValues() {
+        let rejection = VikunjaDiagnostics.pinRejectionMessage(
+            statusCode: 422,
+            problem: .init(
+                errors: [.init(
+                    location: "body",
+                    message: "expected array",
+                    value: try? OpenAPIValueContainer(unvalidatedValue: ["secret": "payload"])
+                )],
+                status: 422
+            )
+        )
+
+        XCTAssertTrue(rejection.contains("validation_fields=body"))
+        XCTAssertTrue(rejection.contains("validation_reasons=expected-array"))
+        XCTAssertTrue(rejection.contains("validation_value_types=object"))
+        XCTAssertFalse(rejection.contains("secret"))
+        XCTAssertFalse(rejection.contains("payload"))
+    }
+
 }
 
 private actor RequestCapture {

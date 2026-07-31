@@ -12,19 +12,34 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
 
     private let panel: HUDPanel
     private let hostingController: NSHostingController<AnyView>
+    private let contentController: NSViewController
     private let frameStore: any PanelFrameStoring
+    private let animationsAllowed: () -> Bool
     private let screenMargin: CGFloat = 12
 
     var isVisible: Bool {
         panel.isVisible
     }
 
+    var frame: NSRect {
+        panel.frame
+    }
+
+    var hostedContentTopOffset: CGFloat {
+        contentController.view.layoutSubtreeIfNeeded()
+        return contentController.view.bounds.maxY - hostingController.view.frame.maxY
+    }
+
     init<Content: View>(
         rootView: Content,
-        frameStore: any PanelFrameStoring = UserDefaultsPanelFrameStore()
+        frameStore: any PanelFrameStoring = UserDefaultsPanelFrameStore(),
+        animationsAllowed: @escaping () -> Bool = { true }
     ) {
         self.frameStore = frameStore
+        self.animationsAllowed = animationsAllowed
         hostingController = NSHostingController(rootView: AnyView(rootView))
+        contentController = NSViewController()
+        contentController.view = NSView()
 
         let initialFrame = Self.defaultFrame(
             contentSize: Self.defaultContentSize,
@@ -50,25 +65,20 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
 
     /// Measures SwiftUI at the HUD's fixed width and updates the panel height.
     func resizeToFitContent(animated: Bool = true) {
-        let contentView = hostingController.view
-        contentView.setFrameSize(
-            NSSize(
-                width: Self.defaultContentSize.width,
-                height: max(1, contentView.frame.height)
-            )
-        )
-        contentView.layoutSubtreeIfNeeded()
+        hostingController.view.layoutSubtreeIfNeeded()
+        let fittingSize = hostingController.view.intrinsicContentSize
 
         resizeContent(
             to: NSSize(
                 width: Self.defaultContentSize.width,
-                height: max(1, contentView.fittingSize.height)
+                height: max(1, fittingSize.height)
             ),
             animated: animated
         )
     }
 
     func show() {
+        updatePanelAnimationBehavior()
         clampToVisibleScreens()
 
         if panel.acceptsKeyInput {
@@ -79,6 +89,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     }
 
     func hide() {
+        updatePanelAnimationBehavior()
         panel.orderOut(nil)
     }
 
@@ -88,6 +99,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
 
     func setAcceptsKeyInput(_ acceptsKeyInput: Bool) {
         panel.acceptsKeyInput = acceptsKeyInput
+        updatePanelAnimationBehavior()
 
         guard panel.isVisible else {
             return
@@ -118,7 +130,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
             to: NSScreen.screens,
             margin: screenMargin
         )
-        panel.setFrame(frame, display: true, animate: animated)
+        panel.setFrame(frame, display: true, animate: shouldAnimate(animated))
         frameStore.saveFrame(panel.frame)
     }
 
@@ -137,7 +149,21 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     }
 
     private func configurePanel() {
-        panel.contentViewController = hostingController
+        let hostedView = hostingController.view
+        hostingController.sizingOptions = [.intrinsicContentSize]
+        hostedView.translatesAutoresizingMaskIntoConstraints = false
+        hostedView.setContentHuggingPriority(.required, for: .vertical)
+        hostedView.setContentCompressionResistancePriority(.required, for: .vertical)
+
+        contentController.addChild(hostingController)
+        contentController.view.addSubview(hostedView)
+        NSLayoutConstraint.activate([
+            hostedView.topAnchor.constraint(equalTo: contentController.view.topAnchor),
+            hostedView.leadingAnchor.constraint(equalTo: contentController.view.leadingAnchor),
+            hostedView.trailingAnchor.constraint(equalTo: contentController.view.trailingAnchor),
+        ])
+
+        panel.contentViewController = contentController
         panel.delegate = self
         panel.level = .floating
         panel.collectionBehavior = [
@@ -146,7 +172,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
             .ignoresCycle,
             .transient,
         ]
-        panel.animationBehavior = .utilityWindow
+        updatePanelAnimationBehavior()
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
@@ -209,8 +235,16 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
             return
         }
 
-        panel.setFrame(snappedFrame, display: true, animate: animated)
+        panel.setFrame(snappedFrame, display: true, animate: shouldAnimate(animated))
         frameStore.saveFrame(snappedFrame)
+    }
+
+    private func shouldAnimate(_ requested: Bool) -> Bool {
+        requested && animationsAllowed()
+    }
+
+    private func updatePanelAnimationBehavior() {
+        panel.animationBehavior = animationsAllowed() ? .utilityWindow : .none
     }
 
     private func clampToVisibleScreens() {

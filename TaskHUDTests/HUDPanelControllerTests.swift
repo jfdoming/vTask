@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import TaskHUD
 
@@ -25,10 +26,39 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(result.origin, NSPoint(x: 1_028, y: 588))
     }
 
+    func testHostedContentStaysPinnedToTopWhilePanelShrinksAndGrows() {
+        let controller = HUDPanelController(
+            rootView: Color.clear.frame(width: 400, height: 300),
+            frameStore: MemoryPanelFrameStore()
+        )
+
+        controller.setRootView(Color.clear.frame(width: 400, height: 40))
+
+        XCTAssertEqual(controller.hostedContentTopOffset, 0, accuracy: 0.5)
+
+        controller.resizeToFitContent(animated: false)
+
+        XCTAssertEqual(controller.frame.height, 40, accuracy: 0.5)
+
+        controller.setRootView(Color.clear.frame(width: 400, height: 300))
+
+        XCTAssertEqual(controller.hostedContentTopOffset, 0, accuracy: 0.5)
+
+        controller.resizeToFitContent(animated: false)
+
+        XCTAssertEqual(controller.frame.height, 300, accuracy: 0.5)
+    }
+
     private func snappedFrame(fromX x: CGFloat) -> NSRect {
         HUDPanelController.snappedToNearestTopAnchor(
             NSRect(origin: NSPoint(x: x, y: 250), size: panelSize),
             in: visibleFrame
         )
     }
+}
+
+@MainActor
+private final class MemoryPanelFrameStore: PanelFrameStoring {
+    func restoreFrame() -> NSRect? { nil }
+    func saveFrame(_ frame: NSRect) {}
 }

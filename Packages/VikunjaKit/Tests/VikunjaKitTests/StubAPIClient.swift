@@ -27,6 +27,7 @@ actor StubAPIClient: APIProtocol {
     let taskPages: [[Components.Schemas.Task]]
     let createdTask: Components.Schemas.Task?
     let completedTask: Components.Schemas.Task?
+    let pinnedTask: Components.Schemas.Task?
     let failure: StubFailure?
 
     private(set) var projectRequestPages: [Int64] = []
@@ -38,6 +39,10 @@ actor StubAPIClient: APIProtocol {
     private(set) var capturedCreate: CapturedCreate?
     private(set) var capturedCompletedID: Int64?
     private(set) var capturedPatchDone: Bool?
+    private(set) var capturedCompletionRemovesSubscription = false
+    private(set) var capturedPinnedID: Int64?
+    private(set) var capturedPatchPinned: Bool?
+    private(set) var capturedPatchRemovesSubscription = false
     private(set) var eventLog: [String] = []
 
     private var shouldHoldCreate: Bool
@@ -56,6 +61,7 @@ actor StubAPIClient: APIProtocol {
         taskPages: [[Components.Schemas.Task]] = [[]],
         createdTask: Components.Schemas.Task? = nil,
         completedTask: Components.Schemas.Task? = nil,
+        pinnedTask: Components.Schemas.Task? = nil,
         failure: StubFailure? = nil,
         holdCreate: Bool = false
     ) {
@@ -64,6 +70,7 @@ actor StubAPIClient: APIProtocol {
         self.taskPages = taskPages
         self.createdTask = createdTask
         self.completedTask = completedTask
+        self.pinnedTask = pinnedTask
         self.failure = failure
         shouldHoldCreate = holdCreate
     }
@@ -169,19 +176,50 @@ actor StubAPIClient: APIProtocol {
             return .default(statusCode: status, .init(body: .applicationProblemJson(problem(status: status))))
         }
 
-        capturedCompletedID = input.path.projecttask
+        var responseTask: Components.Schemas.Task
         switch input.body {
+        case .applicationJsonPatchJson:
+            responseTask = Components.Schemas.Task(
+                done: false,
+                id: input.path.projecttask,
+                projectId: 1,
+                title: "JSON patch task"
+            )
         case .applicationMergePatchJson(let patch):
             capturedPatchDone = patch.done
+            if patch.done != nil {
+                capturedCompletedID = input.path.projecttask
+                capturedCompletionRemovesSubscription = patch.subscription?.value is NSNull
+            }
+            capturedPatchPinned = patch.isFavorite
+            capturedPatchRemovesSubscription = patch.subscription?.value is NSNull
+            if patch.isFavorite != nil {
+                capturedPinnedID = input.path.projecttask
+                responseTask = pinnedTask ?? Components.Schemas.Task(
+                    done: false,
+                    id: input.path.projecttask,
+                    isFavorite: patch.isFavorite,
+                    projectId: 1,
+                    title: "Pinned task"
+                )
+            } else {
+                responseTask = completedTask ?? Components.Schemas.Task(
+                    done: true,
+                    id: input.path.projecttask,
+                    projectId: 1,
+                    title: "Completed task"
+                )
+            }
         default:
             capturedPatchDone = nil
+            capturedPatchPinned = nil
+            responseTask = completedTask ?? Components.Schemas.Task(
+                done: true,
+                id: input.path.projecttask,
+                projectId: 1,
+                title: "Completed task"
+            )
         }
-        let responseTask = completedTask ?? Components.Schemas.Task(
-            done: true,
-            id: input.path.projecttask,
-            projectId: 1,
-            title: "Completed task"
-        )
         return .ok(.init(body: .json(responseTask)))
     }
 
@@ -238,6 +276,7 @@ func wireTask(
     done: Bool = false,
     repeatAfter: Int64 = 0,
     repeatMode: Int64 = 0,
+    isPinned: Bool = false,
     updated: Date? = nil
 ) -> Components.Schemas.Task {
     .init(
@@ -245,6 +284,7 @@ func wireTask(
         dueDate: dueDate,
         id: id,
         identifier: "TASK-\(id)",
+        isFavorite: isPinned,
         priority: priority,
         projectId: projectID,
         repeatAfter: repeatAfter,

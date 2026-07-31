@@ -117,6 +117,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
     public let repeatMode: Int
     public let updatedAt: Date?
     public let isDone: Bool
+    public let isPinned: Bool
     public let canWrite: Bool
 
     public init(
@@ -131,6 +132,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
         repeatMode: Int = 0,
         updatedAt: Date? = nil,
         isDone: Bool = false,
+        isPinned: Bool = false,
         canWrite: Bool = false
     ) {
         self.id = id
@@ -144,6 +146,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
         self.repeatMode = repeatMode
         self.updatedAt = updatedAt
         self.isDone = isDone
+        self.isPinned = isPinned
         self.canWrite = canWrite
     }
 }

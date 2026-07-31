@@ -87,6 +87,10 @@ public final class PreferencesStore {
         mutate { $0.launchAtLogin = enabled }
     }
 
+    public func setInterfaceAnimationsEnabled(_ enabled: Bool) {
+        mutate { $0.interfaceAnimationsEnabled = enabled }
+    }
+
     public func setHUDManuallyVisible(_ visible: Bool) {
         mutate { $0.isHUDManuallyVisible = visible }
     }

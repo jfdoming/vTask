@@ -54,6 +54,15 @@ final class ServerOriginTests: XCTestCase {
 }
 
 final class PreferencesSnapshotTests: XCTestCase {
+    func testLegacySnapshotDefaultsInterfaceAnimationsToEnabled() throws {
+        let snapshot = try JSONDecoder().decode(
+            PreferencesSnapshot.self,
+            from: Data("{}".utf8)
+        )
+
+        XCTAssertTrue(snapshot.interfaceAnimationsEnabled)
+    }
+
     func testProjectSelectionRequiresSelectedWritableDefault() throws {
         var preferences = PreferencesSnapshot()
 
@@ -106,6 +115,7 @@ final class PreferencesStoreTests: XCTestCase {
         let store = PreferencesStore(userDefaults: defaults)
         XCTAssertEqual(store.snapshot.serverOrigin, .defaultValue)
         XCTAssertTrue(store.snapshot.autoHideGames)
+        XCTAssertTrue(store.snapshot.interfaceAnimationsEnabled)
         XCTAssertTrue(store.snapshot.isHUDManuallyVisible)
 
         try store.updateProjectSelection(
@@ -114,12 +124,14 @@ final class PreferencesStoreTests: XCTestCase {
             writableProjectIDs: [2]
         )
         store.setAutoHideGames(false)
+        store.setInterfaceAnimationsEnabled(false)
         store.setHUDManuallyVisible(false)
 
         let reloaded = PreferencesStore(userDefaults: defaults)
         XCTAssertEqual(reloaded.snapshot.selectedProjectIDs, [1, 2])
         XCTAssertEqual(reloaded.snapshot.defaultProjectID, 2)
         XCTAssertFalse(reloaded.snapshot.autoHideGames)
+        XCTAssertFalse(reloaded.snapshot.interfaceAnimationsEnabled)
         XCTAssertFalse(reloaded.snapshot.isHUDManuallyVisible)
     }
 
@@ -163,6 +175,15 @@ final class PreferencesStoreTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         return (defaults, suiteName)
+    }
+}
+
+final class MotionPolicyTests: XCTestCase {
+    func testAllowsAnimationsOnlyWhenEnabledWithoutReduceMotion() {
+        XCTAssertTrue(MotionPolicy.allowsAnimations(userEnabled: true, reduceMotion: false))
+        XCTAssertFalse(MotionPolicy.allowsAnimations(userEnabled: false, reduceMotion: false))
+        XCTAssertFalse(MotionPolicy.allowsAnimations(userEnabled: true, reduceMotion: true))
+        XCTAssertFalse(MotionPolicy.allowsAnimations(userEnabled: false, reduceMotion: true))
     }
 }
 

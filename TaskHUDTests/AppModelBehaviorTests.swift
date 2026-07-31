@@ -45,6 +45,22 @@ final class AppModelBehaviorTests: XCTestCase {
         XCTAssertTrue(completedTaskIDs.isEmpty)
     }
 
+    func testReadOnlyTaskCannotStartPinningMutation() async throws {
+        let readOnlyTask = makeTask(id: 11, canWrite: false)
+        let service = BehaviorFakeVikunjaService(tasks: [readOnlyTask])
+        let model = try makeConfiguredModel(service: service)
+        defer { model.stop() }
+        await model.start()
+
+        await model.togglePinned(try XCTUnwrap(model.tasks.first))
+
+        let requests = await service.pinnedTaskRequests()
+        XCTAssertEqual(model.tasks, [readOnlyTask])
+        XCTAssertNil(model.mutatingTaskID)
+        XCTAssertNil(model.pinningTaskID)
+        XCTAssertTrue(requests.isEmpty)
+    }
+
     func testFailedRefreshPreservesLastResultAndLaterRefreshRecovers() async throws {
         let original = makeTask(id: 20)
         let recovered = makeTask(id: 21)
@@ -256,6 +272,7 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
     private var numberOfFetches = 0
     private var numberOfCreations = 0
     private var completionIDs: [Int64] = []
+    private var pinningRequests: [(id: Int64, isPinned: Bool)] = []
 
     init(tasks: [TaskSummary], fetchGate: AsyncGate? = nil) {
         self.tasks = tasks
@@ -280,6 +297,10 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
 
     func completedTaskIDs() -> [Int64] {
         completionIDs
+    }
+
+    func pinnedTaskRequests() -> [(id: Int64, isPinned: Bool)] {
+        pinningRequests
     }
 
     func validateConnection() async throws -> InstanceInfo {
@@ -335,8 +356,34 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
             priority: task.priority,
             updatedAt: .now,
             isDone: true,
+            isPinned: task.isPinned,
             canWrite: task.canWrite
         )
+    }
+
+    func setTaskPinned(id: Int64, isPinned: Bool) async throws -> TaskSummary {
+        pinningRequests.append((id, isPinned))
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else {
+            throw ServiceError.invalidResponse
+        }
+        let task = tasks[index]
+        let updated = TaskSummary(
+            id: task.id,
+            title: task.title,
+            projectID: task.projectID,
+            projectTitle: task.projectTitle,
+            identifier: task.identifier,
+            dueDate: task.dueDate,
+            priority: task.priority,
+            repeatAfter: task.repeatAfter,
+            repeatMode: task.repeatMode,
+            updatedAt: .now,
+            isDone: task.isDone,
+            isPinned: isPinned,
+            canWrite: task.canWrite
+        )
+        tasks[index] = updated
+        return updated
     }
 }
 

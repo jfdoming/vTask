@@ -45,6 +45,7 @@ public struct PreferencesSnapshot: Codable, Equatable, Sendable {
     public var autoHideGames: Bool
     public var excludedApplications: [ExcludedApplication]
     public var launchAtLogin: Bool
+    public var interfaceAnimationsEnabled: Bool
     public var isHUDManuallyVisible: Bool
     public var panelFrame: PersistedPanelFrame?
 
@@ -55,6 +56,7 @@ public struct PreferencesSnapshot: Codable, Equatable, Sendable {
         autoHideGames: Bool = true,
         excludedApplications: [ExcludedApplication] = [],
         launchAtLogin: Bool = false,
+        interfaceAnimationsEnabled: Bool = true,
         isHUDManuallyVisible: Bool = true,
         panelFrame: PersistedPanelFrame? = nil
     ) {
@@ -64,6 +66,7 @@ public struct PreferencesSnapshot: Codable, Equatable, Sendable {
         self.autoHideGames = autoHideGames
         self.excludedApplications = Self.deduplicated(excludedApplications)
         self.launchAtLogin = launchAtLogin
+        self.interfaceAnimationsEnabled = interfaceAnimationsEnabled
         self.isHUDManuallyVisible = isHUDManuallyVisible
         self.panelFrame = panelFrame?.isUsable == true ? panelFrame : nil
     }
@@ -94,6 +97,7 @@ public struct PreferencesSnapshot: Codable, Equatable, Sendable {
         case autoHideGames
         case excludedApplications
         case launchAtLogin
+        case interfaceAnimationsEnabled
         case isHUDManuallyVisible
         case panelFrame
     }
@@ -112,6 +116,10 @@ public struct PreferencesSnapshot: Codable, Equatable, Sendable {
                 forKey: .excludedApplications
             )) ?? [],
             launchAtLogin: try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? false,
+            interfaceAnimationsEnabled: try container.decodeIfPresent(
+                Bool.self,
+                forKey: .interfaceAnimationsEnabled
+            ) ?? true,
             isHUDManuallyVisible: try container.decodeIfPresent(
                 Bool.self,
                 forKey: .isHUDManuallyVisible
