@@ -12,18 +12,51 @@ final class HUDPanelControllerTests: XCTestCase {
         let result = snappedFrame(fromX: 80)
 
         XCTAssertEqual(result.origin, NSPoint(x: 12, y: 588))
+        XCTAssertEqual(horizontalAnchor(fromX: 80), .leading)
     }
 
     func testSnapsToNearestCenteredTopAnchor() {
         let result = snappedFrame(fromX: 600)
 
         XCTAssertEqual(result.origin, NSPoint(x: 520, y: 588))
+        XCTAssertEqual(horizontalAnchor(fromX: 600), .center)
     }
 
     func testSnapsToNearestTrailingTopAnchor() {
         let result = snappedFrame(fromX: 1_000)
 
         XCTAssertEqual(result.origin, NSPoint(x: 1_028, y: 588))
+        XCTAssertEqual(horizontalAnchor(fromX: 1_000), .trailing)
+    }
+
+    func testResizePreservesLeadingSnapAnchor() {
+        let original = snappedFrame(fromX: 80)
+
+        let result = resizedFrame(original, anchoredAt: .leading)
+
+        XCTAssertEqual(result.minX, original.minX, accuracy: 0.5)
+        XCTAssertEqual(result.maxY, original.maxY, accuracy: 0.5)
+        XCTAssertEqual(result.width, 260, accuracy: 0.5)
+    }
+
+    func testResizePreservesCenteredSnapAnchor() {
+        let original = snappedFrame(fromX: 600)
+
+        let result = resizedFrame(original, anchoredAt: .center)
+
+        XCTAssertEqual(result.midX, original.midX, accuracy: 0.5)
+        XCTAssertEqual(result.maxY, original.maxY, accuracy: 0.5)
+        XCTAssertEqual(result.width, 260, accuracy: 0.5)
+    }
+
+    func testResizePreservesTrailingSnapAnchor() {
+        let original = snappedFrame(fromX: 1_000)
+
+        let result = resizedFrame(original, anchoredAt: .trailing)
+
+        XCTAssertEqual(result.maxX, original.maxX, accuracy: 0.5)
+        XCTAssertEqual(result.maxY, original.maxY, accuracy: 0.5)
+        XCTAssertEqual(result.width, 260, accuracy: 0.5)
     }
 
     func testHostedContentStaysPinnedToTopWhilePanelShrinksAndGrows() {
@@ -84,6 +117,25 @@ final class HUDPanelControllerTests: XCTestCase {
     private func snappedFrame(fromX x: CGFloat) -> NSRect {
         HUDPanelController.snappedToNearestTopAnchor(
             NSRect(origin: NSPoint(x: x, y: 250), size: panelSize),
+            in: visibleFrame
+        )
+    }
+
+    private func horizontalAnchor(fromX x: CGFloat) -> HUDHorizontalAnchor {
+        HUDPanelController.nearestHorizontalAnchor(
+            for: NSRect(origin: NSPoint(x: x, y: 250), size: panelSize),
+            in: visibleFrame
+        )
+    }
+
+    private func resizedFrame(
+        _ frame: NSRect,
+        anchoredAt horizontalAnchor: HUDHorizontalAnchor
+    ) -> NSRect {
+        HUDPanelController.resizedFrame(
+            frame,
+            to: NSSize(width: 260, height: 120),
+            anchoredAt: horizontalAnchor,
             in: visibleFrame
         )
     }

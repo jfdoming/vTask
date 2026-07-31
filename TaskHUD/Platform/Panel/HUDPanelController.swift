@@ -1,6 +1,41 @@
 import AppKit
 import SwiftUI
 
+enum HUDHorizontalAnchor: CaseIterable, Equatable {
+    case leading
+    case center
+    case trailing
+}
+
+@MainActor
+private final class HUDHostedContentLayout: ObservableObject {
+    @Published var horizontalAnchor: HUDHorizontalAnchor = .center
+}
+
+private struct HUDHostedContent: View {
+    @ObservedObject var layout: HUDHostedContentLayout
+    let content: AnyView
+
+    var body: some View {
+        content.frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: alignment
+        )
+    }
+
+    private var alignment: Alignment {
+        switch layout.horizontalAnchor {
+        case .leading:
+            .topLeading
+        case .center:
+            .top
+        case .trailing:
+            .topTrailing
+        }
+    }
+}
+
 /// Owns the HUD window for the process lifetime and bridges SwiftUI into AppKit.
 ///
 /// The application coordinator should retain one instance and use `show()`,
@@ -15,7 +50,11 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     private let contentController: NSViewController
     private let frameStore: any PanelFrameStoring
     private let animationsAllowed: () -> Bool
+    private let hostedContentLayout: HUDHostedContentLayout
     private let screenMargin: CGFloat = 12
+    private var hostedContentLeadingConstraint: NSLayoutConstraint!
+    private var hostedContentCenterConstraint: NSLayoutConstraint!
+    private var hostedContentTrailingConstraint: NSLayoutConstraint!
     private var minimumHostedContentWidthConstraint: NSLayoutConstraint!
     private var minimumHostedContentHeightConstraint: NSLayoutConstraint!
 
@@ -52,9 +91,18 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         frameStore: any PanelFrameStoring = UserDefaultsPanelFrameStore(),
         animationsAllowed: @escaping () -> Bool = { true }
     ) {
+        let hostedContentLayout = HUDHostedContentLayout()
         self.frameStore = frameStore
         self.animationsAllowed = animationsAllowed
-        hostingController = NSHostingController(rootView: AnyView(rootView))
+        self.hostedContentLayout = hostedContentLayout
+        hostingController = NSHostingController(
+            rootView: AnyView(
+                HUDHostedContent(
+                    layout: hostedContentLayout,
+                    content: AnyView(rootView)
+                )
+            )
+        )
         contentController = NSViewController()
         contentController.view = NSView()
 
@@ -77,7 +125,12 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     }
 
     func setRootView<Content: View>(_ rootView: Content) {
-        hostingController.rootView = AnyView(rootView)
+        hostingController.rootView = AnyView(
+            HUDHostedContent(
+                layout: hostedContentLayout,
+                content: AnyView(rootView)
+            )
+        )
     }
 
     /// Measures SwiftUI and updates the panel viewport to the content's ideal size.
@@ -140,22 +193,17 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Updates the window size without changing its top-center anchor.
+    /// Updates the window size while preserving its snapped top anchor.
     func resizeContent(to size: NSSize, animated: Bool = true) {
         let constrainedSize = NSSize(
             width: max(1, size.width),
             height: max(1, size.height)
         )
-        var frame = panel.frame
-        let topCenter = NSPoint(x: frame.midX, y: frame.maxY)
-        frame.size = constrainedSize
-        frame.origin = NSPoint(
-            x: topCenter.x - constrainedSize.width / 2,
-            y: topCenter.y - constrainedSize.height
-        )
-        frame = Self.clamped(
-            frame,
-            to: NSScreen.screens,
+        let frame = Self.resizedFrame(
+            panel.frame,
+            to: constrainedSize,
+            anchoredAt: hostedContentLayout.horizontalAnchor,
+            on: NSScreen.screens,
             margin: screenMargin
         )
         panel.setFrame(frame, display: true, animate: shouldAnimate(animated))
@@ -195,12 +243,21 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         minimumHostedContentHeightConstraint = hostedView.heightAnchor.constraint(
             greaterThanOrEqualToConstant: Self.defaultContentSize.height
         )
+        hostedContentLeadingConstraint = hostedView.leadingAnchor.constraint(
+            equalTo: contentController.view.leadingAnchor
+        )
+        hostedContentCenterConstraint = hostedView.centerXAnchor.constraint(
+            equalTo: contentController.view.centerXAnchor
+        )
+        hostedContentTrailingConstraint = hostedView.trailingAnchor.constraint(
+            equalTo: contentController.view.trailingAnchor
+        )
         NSLayoutConstraint.activate([
             hostedView.topAnchor.constraint(equalTo: contentController.view.topAnchor),
-            hostedView.centerXAnchor.constraint(equalTo: contentController.view.centerXAnchor),
             minimumHostedContentWidthConstraint,
             minimumHostedContentHeightConstraint,
         ])
+        updateHostedContentAnchor(.center)
 
         panel.contentViewController = contentController
         panel.delegate = self
@@ -239,13 +296,14 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
             to: NSScreen.screens,
             margin: screenMargin
         )
-        let restoredFrame = Self.snappedToNearestTopAnchor(
+        let placement = Self.snappedPlacement(
             clampedFrame,
             on: NSScreen.screens,
             margin: screenMargin
         )
-        panel.setFrame(restoredFrame, display: false)
-        frameStore.saveFrame(restoredFrame)
+        updateHostedContentAnchor(placement.horizontalAnchor)
+        panel.setFrame(placement.frame, display: false)
+        frameStore.saveFrame(placement.frame)
     }
 
     private func observeDisplayChanges() {
@@ -263,19 +321,37 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     }
 
     private func snapToNearestTopAnchor(animated: Bool) {
-        let snappedFrame = Self.snappedToNearestTopAnchor(
+        let placement = Self.snappedPlacement(
             panel.frame,
             on: NSScreen.screens,
             margin: screenMargin
         )
+        updateHostedContentAnchor(placement.horizontalAnchor)
 
-        guard snappedFrame != panel.frame else {
-            frameStore.saveFrame(snappedFrame)
+        guard placement.frame != panel.frame else {
+            frameStore.saveFrame(placement.frame)
             return
         }
 
-        panel.setFrame(snappedFrame, display: true, animate: shouldAnimate(animated))
-        frameStore.saveFrame(snappedFrame)
+        panel.setFrame(placement.frame, display: true, animate: shouldAnimate(animated))
+        frameStore.saveFrame(placement.frame)
+    }
+
+    private func updateHostedContentAnchor(_ horizontalAnchor: HUDHorizontalAnchor) {
+        NSLayoutConstraint.deactivate([
+            hostedContentLeadingConstraint,
+            hostedContentCenterConstraint,
+            hostedContentTrailingConstraint,
+        ])
+        switch horizontalAnchor {
+        case .leading:
+            hostedContentLeadingConstraint.isActive = true
+        case .center:
+            hostedContentCenterConstraint.isActive = true
+        case .trailing:
+            hostedContentTrailingConstraint.isActive = true
+        }
+        hostedContentLayout.horizontalAnchor = horizontalAnchor
     }
 
     private func shouldAnimate(_ requested: Bool) -> Bool {
@@ -356,37 +432,153 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         var result = frame
         result.size.width = min(max(1, result.width), max(1, availableFrame.width))
         result.size.height = min(max(1, result.height), max(1, availableFrame.height))
-
-        let horizontalAnchors = [
-            availableFrame.minX,
-            availableFrame.midX - result.width / 2,
-            availableFrame.maxX - result.width,
-        ]
-        result.origin.x = horizontalAnchors.min {
-            abs($0 - result.minX) < abs($1 - result.minX)
-        } ?? result.minX
+        let horizontalAnchor = nearestHorizontalAnchor(
+            for: result,
+            in: visibleFrame,
+            margin: margin
+        )
+        result.origin.x = anchoredOriginX(
+            for: result.width,
+            horizontalAnchor: horizontalAnchor,
+            in: availableFrame
+        )
         result.origin.y = availableFrame.maxY - result.height
         return result
     }
 
-    private static func snappedToNearestTopAnchor(
+    static func nearestHorizontalAnchor(
+        for frame: NSRect,
+        in visibleFrame: NSRect,
+        margin: CGFloat = 12
+    ) -> HUDHorizontalAnchor {
+        let availableFrame = visibleFrame.insetBy(dx: margin, dy: margin)
+        let width = min(max(1, frame.width), max(1, availableFrame.width))
+        return HUDHorizontalAnchor.allCases.min {
+            abs(
+                anchoredOriginX(
+                    for: width,
+                    horizontalAnchor: $0,
+                    in: availableFrame
+                ) - frame.minX
+            ) < abs(
+                anchoredOriginX(
+                    for: width,
+                    horizontalAnchor: $1,
+                    in: availableFrame
+                ) - frame.minX
+            )
+        } ?? .center
+    }
+
+    static func resizedFrame(
         _ frame: NSRect,
+        to size: NSSize,
+        anchoredAt horizontalAnchor: HUDHorizontalAnchor,
+        in visibleFrame: NSRect,
+        margin: CGFloat = 12
+    ) -> NSRect {
+        let availableFrame = visibleFrame.insetBy(dx: margin, dy: margin)
+        let constrainedSize = NSSize(
+            width: min(max(1, size.width), max(1, availableFrame.width)),
+            height: min(max(1, size.height), max(1, availableFrame.height))
+        )
+        let anchorX: CGFloat
+        switch horizontalAnchor {
+        case .leading:
+            anchorX = frame.minX
+        case .center:
+            anchorX = frame.midX - constrainedSize.width / 2
+        case .trailing:
+            anchorX = frame.maxX - constrainedSize.width
+        }
+        return NSRect(
+            x: min(
+                max(anchorX, availableFrame.minX),
+                availableFrame.maxX - constrainedSize.width
+            ),
+            y: min(
+                max(frame.maxY - constrainedSize.height, availableFrame.minY),
+                availableFrame.maxY - constrainedSize.height
+            ),
+            width: constrainedSize.width,
+            height: constrainedSize.height
+        )
+    }
+
+    private static func resizedFrame(
+        _ frame: NSRect,
+        to size: NSSize,
+        anchoredAt horizontalAnchor: HUDHorizontalAnchor,
         on screens: [NSScreen],
         margin: CGFloat
     ) -> NSRect {
-        guard !screens.isEmpty else {
-            return frame
+        guard let destinationScreen = destinationScreen(for: frame, in: screens) else {
+            var result = frame
+            result.origin.x = switch horizontalAnchor {
+            case .leading:
+                frame.minX
+            case .center:
+                frame.midX - size.width / 2
+            case .trailing:
+                frame.maxX - size.width
+            }
+            result.origin.y = frame.maxY - size.height
+            result.size = size
+            return result
         }
+        return resizedFrame(
+            frame,
+            to: size,
+            anchoredAt: horizontalAnchor,
+            in: destinationScreen.visibleFrame,
+            margin: margin
+        )
+    }
 
-        let destinationScreen = screens.max { lhs, rhs in
-            intersectionArea(frame, lhs.visibleFrame)
-                < intersectionArea(frame, rhs.visibleFrame)
-        } ?? screens[0]
-        return snappedToNearestTopAnchor(
+    private static func snappedPlacement(
+        _ frame: NSRect,
+        on screens: [NSScreen],
+        margin: CGFloat
+    ) -> (frame: NSRect, horizontalAnchor: HUDHorizontalAnchor) {
+        guard let destinationScreen = destinationScreen(for: frame, in: screens) else {
+            return (frame, .center)
+        }
+        let horizontalAnchor = nearestHorizontalAnchor(
+            for: frame,
+            in: destinationScreen.visibleFrame,
+            margin: margin
+        )
+        let snappedFrame = snappedToNearestTopAnchor(
             frame,
             in: destinationScreen.visibleFrame,
             margin: margin
         )
+        return (snappedFrame, horizontalAnchor)
+    }
+
+    private static func anchoredOriginX(
+        for width: CGFloat,
+        horizontalAnchor: HUDHorizontalAnchor,
+        in availableFrame: NSRect
+    ) -> CGFloat {
+        switch horizontalAnchor {
+        case .leading:
+            availableFrame.minX
+        case .center:
+            availableFrame.midX - width / 2
+        case .trailing:
+            availableFrame.maxX - width
+        }
+    }
+
+    private static func destinationScreen(
+        for frame: NSRect,
+        in screens: [NSScreen]
+    ) -> NSScreen? {
+        screens.max { lhs, rhs in
+            intersectionArea(frame, lhs.visibleFrame)
+                < intersectionArea(frame, rhs.visibleFrame)
+        }
     }
 
     private static func intersectionArea(_ lhs: NSRect, _ rhs: NSRect) -> CGFloat {
