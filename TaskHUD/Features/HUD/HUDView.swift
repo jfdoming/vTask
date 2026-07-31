@@ -200,7 +200,7 @@ struct HUDView: View {
 
     private var compactTaskQueue: some View {
         ScrollView(.vertical) {
-            LazyVStack(spacing: 0) {
+            HUDCompactTaskQueueLayout {
                 ForEach(model.pinnedTasks) { task in
                     CompactTaskRowView(
                         task: task,
@@ -344,6 +344,45 @@ struct HUDView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
         .accessibilityIdentifier("taskhud.empty")
+    }
+}
+
+/// Reports the widest compact row as the queue's ideal width. A lazy stack only
+/// reports its compressible width inside a vertical scroll view, which can make
+/// the collapsed HUD stop at the header width and truncate tasks unnecessarily.
+struct HUDCompactTaskQueueLayout: Layout {
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let idealSizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let idealWidth = idealSizes.map(\.width).max() ?? 0
+        let proposedWidth = proposal.width.map { max(0, $0) }
+
+        return CGSize(
+            width: min(idealWidth, proposedWidth ?? idealWidth),
+            height: idealSizes.reduce(0) { $0 + $1.height }
+        )
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        var y = bounds.minY
+
+        for subview in subviews {
+            let height = subview.sizeThatFits(.unspecified).height
+            subview.place(
+                at: CGPoint(x: bounds.minX, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: height)
+            )
+            y += height
+        }
     }
 }
 

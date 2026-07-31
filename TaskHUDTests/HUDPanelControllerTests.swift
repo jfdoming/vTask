@@ -201,6 +201,24 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(collapsedSize.height, 40, accuracy: 0.5)
     }
 
+    func testCollapsedWidthUsesHeaderFloorWidestTaskAndExpandedCap() {
+        let headerWidth: CGFloat = 260
+        let cases: [(taskWidths: [CGFloat], expectedWidth: CGFloat)] = [
+            ([180, 220], 260),
+            ([280, 340, 300], 340),
+            ([320, 480], HUDLayout.expandedWidth),
+        ]
+
+        for testCase in cases {
+            let fittingSize = collapsedFittingSize(
+                headerWidth: headerWidth,
+                taskWidths: testCase.taskWidths
+            )
+
+            XCTAssertEqual(fittingSize.width, testCase.expectedWidth, accuracy: 0.5)
+        }
+    }
+
     private func nearestAnchor(for frame: NSRect) -> HUDPanelAnchor {
         HUDPanelController.nearestAnchor(
             for: frame,
@@ -230,6 +248,29 @@ final class HUDPanelControllerTests: XCTestCase {
                 Color.clear.frame(width: 240, height: 40)
             }
             .fixedSize()
+        )
+        hostingView.layoutSubtreeIfNeeded()
+        return hostingView.fittingSize
+    }
+
+    private func collapsedFittingSize(
+        headerWidth: CGFloat,
+        taskWidths: [CGFloat]
+    ) -> NSSize {
+        let hostingView = NSHostingView(
+            rootView: VStack(spacing: 0) {
+                Color.clear.frame(width: headerWidth, height: 40)
+                ScrollView(.vertical) {
+                    HUDCompactTaskQueueLayout {
+                        ForEach(Array(taskWidths.enumerated()), id: \.offset) { _, width in
+                            Color.clear.frame(width: width, height: 40)
+                        }
+                    }
+                }
+                .frame(height: 80)
+            }
+            .frame(maxWidth: HUDLayout.expandedWidth)
+            .fixedSize(horizontal: true, vertical: true)
         )
         hostingView.layoutSubtreeIfNeeded()
         return hostingView.fittingSize
