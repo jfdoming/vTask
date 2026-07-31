@@ -68,6 +68,9 @@ final class AppRuntime {
         model.keyInputDidChange = { [weak panelController] acceptsInput in
             panelController?.setAcceptsKeyInput(acceptsInput)
         }
+        panelController.didBecomeKey = { [weak model] in
+            model?.requestQuickEntryFocus()
+        }
         model.contentDidChange = { [weak self] behavior in
             self?.scheduleContentResize(behavior: behavior)
         }

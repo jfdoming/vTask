@@ -97,6 +97,8 @@ final class AppModel {
         }
     }
     var quickEntryTitle = ""
+    var quickEntryProjectID: Int64?
+    private(set) var quickEntryFocusRequestID = 0
     var quickEntryHasDeadline = false {
         didSet { contentDidChange?(.immediate) }
     }
@@ -162,6 +164,20 @@ final class AppModel {
         return projectsByID[id]
     }
 
+    var quickEntryProject: ProjectSummary? {
+        guard let id = quickEntryProjectID,
+              preferencesStore.snapshot.selectedProjectIDs.contains(id),
+              let project = projectsByID[id],
+              project.canWrite
+        else { return nil }
+        return project
+    }
+
+    var writableQuickEntryProjects: [ProjectSummary] {
+        let selectedIDs = preferencesStore.snapshot.selectedProjectIDs
+        return availableProjects.filter { selectedIDs.contains($0.id) && $0.canWrite }
+    }
+
     var pinnedTasks: [TaskSummary] {
         tasks.filter(\.isPinned)
     }
@@ -170,7 +186,7 @@ final class AppModel {
         let title = quickEntryTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         return !title.isEmpty
             && title.count <= 1_000
-            && defaultProject?.canWrite == true
+            && quickEntryProject != nil
             && mutatingTaskID == nil
     }
 
@@ -409,13 +425,20 @@ final class AppModel {
         guard setupPhase == .ready else { return }
         setHUDManuallyVisible(true)
         isCollapsed = false
-        isQuickEntryPresented = true
+        quickEntryProjectID = preferencesStore.snapshot.defaultProjectID
         quickEntryDeadline = Date().addingTimeInterval(60 * 60)
+        isQuickEntryPresented = true
+    }
+
+    func requestQuickEntryFocus() {
+        guard isQuickEntryPresented else { return }
+        quickEntryFocusRequestID &+= 1
     }
 
     func cancelQuickEntry() {
         isQuickEntryPresented = false
         quickEntryTitle = ""
+        quickEntryProjectID = nil
         quickEntryHasDeadline = false
     }
 
@@ -440,12 +463,11 @@ final class AppModel {
             errorMessage = "Task titles must be 1,000 characters or fewer."
             return
         }
-        guard let projectID = preferencesStore.snapshot.defaultProjectID,
-              projectsByID[projectID]?.canWrite == true,
+        guard let projectID = quickEntryProject?.id,
               mutatingTaskID == nil,
               let service
         else {
-            errorMessage = "Choose a writable default project in Settings."
+            errorMessage = "Choose a writable project."
             return
         }
 

@@ -27,7 +27,6 @@ struct HUDView: View {
             maxWidth: HUDLayout.expandedWidth
         )
         .fixedSize(horizontal: model.isCollapsed, vertical: false)
-        .accessibilityIdentifier("taskhud.root")
     }
 
     private var loadingView: some View {
@@ -101,10 +100,10 @@ struct HUDView: View {
             Divider().opacity(0.45)
             if model.isQuickEntryPresented {
                 QuickEntryView(model: model, motionAnimation: motionAnimation)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .transition(.identity)
             } else {
                 addTaskRow
-                    .transition(.opacity)
+                    .transition(.identity)
             }
 
             if let message = model.errorMessage {
@@ -245,16 +244,19 @@ struct HUDView: View {
         Button {
             model.presentQuickEntry()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: QuickEntryLayout.titleSpacing) {
                 Image(systemName: "plus")
-                    .frame(width: 30, height: 30)
+                    .frame(
+                        width: QuickEntryLayout.leadingControlSize,
+                        height: QuickEntryLayout.leadingControlSize
+                    )
 
                 Text("Add task…")
 
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 40)
+            .padding(.horizontal, QuickEntryLayout.horizontalPadding)
+            .frame(height: QuickEntryLayout.titleRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

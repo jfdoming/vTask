@@ -137,6 +137,8 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     private var minimumHostedContentWidthConstraint: NSLayoutConstraint!
     private var minimumHostedContentHeightConstraint: NSLayoutConstraint!
 
+    var didBecomeKey: (() -> Void)?
+
     var isVisible: Bool {
         panel.isVisible
     }
@@ -311,6 +313,10 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
 
     func windowDidResize(_ notification: Notification) {
         updateHostedContentViewportWidth()
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        didBecomeKey?()
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {

@@ -14,8 +14,8 @@ The v1 feature boundary is intentionally narrow:
 - Show tasks from user-selected projects.
 - Complete tasks; never interpret dismissal as deletion.
 - Pin tasks as Current using Vikunja's per-user favorite attribute.
-- Create a task in the configured default project with a title and optional due
-  date/time.
+- Create a task in a user-selected writable project with a title and optional
+  due date/time, defaulting each new entry to the configured default project.
 - Hide for declared games and manually excluded applications.
 - Run without a Dock icon, global shortcut, notifications, or privacy-sensitive
   permissions.
@@ -77,8 +77,9 @@ target without a manual `.pbxproj` edit.
 - Expanded queues place Current tasks first; preserve the normal task ordering
   within the Current and remaining groups.
 - Add is an expanded-only full-width row at the bottom of the task list.
-- Quick Entry contains a required title and optional due date/time and always
-  uses the configured default project. Return submits and Escape cancels.
+- Quick Entry contains a required title, a writable selected project, and an
+  optional due date/time. Each entry starts on the configured default project;
+  Return submits and Escape cancels.
 - Collapsing cancels Quick Entry and clears its draft so a hidden editor cannot
   leave the non-activating panel key-capable.
 - Interactive controls need at least a 30-by-30-point hit target. Put

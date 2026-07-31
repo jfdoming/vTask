@@ -43,20 +43,100 @@ final class TaskHUDUITests: XCTestCase {
     func testQuickEntryCreatesTaskInConfiguredProject() {
         let app = launchApp()
         defer { app.terminate() }
-        app.buttons["taskhud.add"].click()
+        let addButton = app.buttons["taskhud.add"]
+        let addButtonFrame = addButton.frame
+        addButton.click()
 
-        let title = app.dialogs.firstMatch.textFields.firstMatch
+        let title = app.textFields["taskhud.quickEntry.title"]
         XCTAssertTrue(title.waitForExistence(timeout: 3))
-        title.click()
+        XCTAssertEqual(title.placeholderValue, "Add task…")
+        XCTAssertEqual(title.frame.minX, addButtonFrame.minX + 48, accuracy: 1)
+        XCTAssertEqual(title.frame.midY, addButtonFrame.midY, accuracy: 1)
+        let focused = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == true"),
+            object: title
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [focused], timeout: 3),
+            .completed,
+            "Quick Entry should focus its title field after the first Add task click"
+        )
         title.typeText("Ship TaskHUD")
-
-        let submit = app.buttons["taskhud.quickEntry.submit"]
-        XCTAssertTrue(submit.waitForExistence(timeout: 3))
-        submit.click()
+        title.typeKey(.return, modifierFlags: [])
 
         XCTAssertTrue(
             app.groups["taskhud.task.5"].waitForExistence(timeout: 3),
             "The created task should be inserted into the queue"
+        )
+    }
+
+    @MainActor
+    func testQuickEntryFocusesTitleAfterEveryPresentation() {
+        let app = launchApp()
+        defer { app.terminate() }
+
+        for attempt in 1...3 {
+            let addButton = app.buttons["taskhud.add"]
+            XCTAssertTrue(addButton.waitForExistence(timeout: 3))
+            addButton.click()
+
+            let title = app.textFields["taskhud.quickEntry.title"]
+            XCTAssertTrue(title.waitForExistence(timeout: 3))
+            let focused = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "hasKeyboardFocus == true"),
+                object: title
+            )
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [focused], timeout: 3),
+                .completed,
+                "Quick Entry presentation \(attempt) should focus the title field"
+            )
+
+            title.typeKey(.escape, modifierFlags: [])
+            let dismissed = XCTNSPredicateExpectation(
+                predicate: NSPredicate(format: "exists == false"),
+                object: title
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [dismissed], timeout: 3), .completed)
+        }
+    }
+
+    @MainActor
+    func testQuickEntrySetsDeadlineFromInlinePopover() {
+        let app = launchApp()
+        defer { app.terminate() }
+        app.buttons["taskhud.add"].click()
+
+        let deadlineButton = app.buttons["taskhud.quickEntry.deadlineButton"]
+        XCTAssertTrue(deadlineButton.waitForExistence(timeout: 3))
+        XCTAssertEqual(deadlineButton.label, "Due date")
+        deadlineButton.click()
+
+        let tomorrow = app.buttons["taskhud.quickEntry.deadlinePreset.tomorrow"]
+        XCTAssertTrue(tomorrow.waitForExistence(timeout: 3))
+        tomorrow.click()
+        app.buttons["taskhud.quickEntry.deadlineDone"].click()
+
+        XCTAssertNotEqual(deadlineButton.label, "Due date")
+        let title = app.textFields["taskhud.quickEntry.title"]
+        title.typeText("Plan tomorrow")
+        title.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(app.groups["taskhud.task.5"].waitForExistence(timeout: 3))
+    }
+
+    @MainActor
+    func testQuickEntryProjectButtonOpensPicker() {
+        let app = launchApp()
+        defer { app.terminate() }
+        app.buttons["taskhud.add"].click()
+
+        let projectButton = app.buttons["taskhud.quickEntry.projectButton"]
+        XCTAssertTrue(projectButton.waitForExistence(timeout: 3))
+        XCTAssertEqual(projectButton.label, "TaskHUD")
+        projectButton.click()
+
+        XCTAssertTrue(
+            app.buttons["taskhud.quickEntry.project.1"].waitForExistence(timeout: 3)
         )
     }
 

@@ -100,12 +100,13 @@ final class AppModelTests: XCTestCase {
         model.stop()
     }
 
-    func testQuickEntryUsesConfiguredProjectAndOptionalDeadline() async throws {
+    func testQuickEntryDefaultsToConfiguredProjectAndUsesOptionalDeadline() async throws {
         let service = FakeVikunjaService(tasks: [])
         let model = try makeConfiguredModel(service: service)
         await model.start()
         let deadline = Date(timeIntervalSince1970: 1_900_000_000)
 
+        model.presentQuickEntry()
         model.quickEntryTitle = "  Ship the HUD  "
         model.quickEntryHasDeadline = true
         model.quickEntryDeadline = deadline
@@ -118,6 +119,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(request.projectID, 1)
         XCTAssertEqual(model.tasks.first?.title, "Ship the HUD")
         XCTAssertFalse(model.isQuickEntryPresented)
+        model.stop()
+    }
+
+    func testQuickEntryCanCreateInAnotherSelectedWritableProject() async throws {
+        let service = FakeVikunjaService(tasks: [])
+        let model = try makeConfiguredModel(
+            service: service,
+            selectedProjectIDs: [1, 99]
+        )
+        await model.start()
+
+        model.presentQuickEntry()
+        XCTAssertEqual(model.quickEntryProjectID, 1)
+        XCTAssertEqual(Set(model.writableQuickEntryProjects.map(\.id)), [1, 99])
+
+        model.quickEntryProjectID = 99
+        model.quickEntryTitle = "File paperwork"
+        await model.submitQuickEntry()
+
+        let creation = await service.lastCreation()
+        XCTAssertEqual(creation?.projectID, 99)
+        XCTAssertFalse(model.isQuickEntryPresented)
+
+        model.presentQuickEntry()
+        XCTAssertEqual(model.quickEntryProjectID, 1)
         model.stop()
     }
 
@@ -162,15 +188,18 @@ final class AppModelTests: XCTestCase {
         model.stop()
     }
 
-    private func makeConfiguredModel(service: FakeVikunjaService) throws -> AppModel {
+    private func makeConfiguredModel(
+        service: FakeVikunjaService,
+        selectedProjectIDs: Set<Int64> = [1]
+    ) throws -> AppModel {
         let suiteName = "AppModelTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         let preferences = PreferencesStore(userDefaults: defaults)
         try preferences.updateProjectSelection(
-            selectedProjectIDs: [1],
+            selectedProjectIDs: selectedProjectIDs,
             defaultProjectID: 1,
-            writableProjectIDs: [1]
+            writableProjectIDs: [1, 99]
         )
 
         return AppModel(
