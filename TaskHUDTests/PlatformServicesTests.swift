@@ -4,7 +4,7 @@ import XCTest
 
 final class ServerOriginTests: XCTestCase {
     func testNormalizesEquivalentHTTPSOriginsAndBuildsAPIURL() throws {
-        let origin = try ServerOrigin("  HTTPS://vikunja.example.com:443/  ")
+        let origin = try ServerOrigin("  HTTPS://VIKUNJA.EXAMPLE.COM:443/  ")
 
         XCTAssertEqual(origin.normalizedString, "https://vikunja.example.com")
         XCTAssertEqual(origin, try ServerOrigin("https://vikunja.example.com"))
