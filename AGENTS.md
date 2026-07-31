@@ -1,12 +1,12 @@
-# TaskHUD Agent Guide
+# vTask Agent Guide
 
-This file is the durable working agreement for agents changing TaskHUD. Read the
+This file is the durable working agreement for agents changing vTask. Read the
 nearest `AGENTS.md` before editing; `Packages/VikunjaKit/AGENTS.md` adds rules for
 the API package.
 
 ## Product Scope
 
-TaskHUD is a sandboxed, native macOS 14+ menu-bar utility. It presents a small
+vTask is a sandboxed, native macOS 14+ menu-bar utility. It presents a small
 floating queue of incomplete Vikunja tasks without becoming a full task manager.
 
 The v1 feature boundary is intentionally narrow:
@@ -27,21 +27,21 @@ database. Confirm a product-scope change with the user first.
 
 ## Repository Map
 
-- `TaskHUD/App`: lifecycle, dependency assembly, menu-bar commands, and the
+- `vTask/App`: lifecycle, dependency assembly, menu-bar commands, and the
   `@MainActor` application model.
-- `TaskHUD/Features`: SwiftUI views for the HUD, quick entry, onboarding, and
+- `vTask/Features`: SwiftUI views for the HUD, quick entry, onboarding, and
   settings.
-- `TaskHUD/Platform/Panel`: the retained `NSPanel` bridge and window geometry.
-- `TaskHUD/Platform/Visibility`: foreground-application monitoring and the pure
+- `vTask/Platform/Panel`: the retained `NSPanel` bridge and window geometry.
+- `vTask/Platform/Visibility`: foreground-application monitoring and the pure
   visibility policy.
-- `TaskHUD/Services`: Keychain credentials and non-secret preferences.
+- `vTask/Services`: Keychain credentials and non-secret preferences.
 - `Packages/VikunjaKit`: the hand-written domain/service boundary plus selective
   OpenAPI generation. Follow its local agent guide.
-- `TaskHUDTests`: application, view-model, panel, and visibility unit tests.
-- `TaskHUDUITests`: end-to-end UI coverage using an injected service.
+- `vTaskTests`: application, view-model, panel, and visibility unit tests.
+- `vTaskUITests`: end-to-end UI coverage using an injected service.
 
 The Xcode project uses file-system synchronized groups. A Swift file added under
-`TaskHUD`, `TaskHUDTests`, or `TaskHUDUITests` normally belongs to the matching
+`vTask`, `vTaskTests`, or `vTaskUITests` normally belongs to the matching
 target without a manual `.pbxproj` edit.
 
 ## Architecture and State
@@ -110,7 +110,7 @@ target without a manual `.pbxproj` edit.
 - Content resizing preserves the selected perimeter anchor.
 - `VisibilityPolicy` stays pure and testable. Manual hide takes precedence over
   session/screen state, exclusions, and game detection.
-- Ignore TaskHUD's own activation so editing or opening Settings does not replace
+- Ignore vTask's own activation so editing or opening Settings does not replace
   the remembered external foreground application.
 - A declared game has `LSSupportsGameMode = true` or category
   `public.app-category.games`. Hide globally while it is foreground when
@@ -154,10 +154,10 @@ Run focused tests first, then the app suite appropriate to the change:
 
 ```sh
 swift test --package-path Packages/VikunjaKit
-xcodebuild -project TaskHUD.xcodeproj -scheme TaskHUD \
-  -destination 'platform=macOS' -only-testing:TaskHUDTests test \
+xcodebuild -project vTask.xcodeproj -scheme vTask \
+  -destination 'platform=macOS' -only-testing:vTaskTests test \
   DEVELOPMENT_TEAM=YOUR_TEAM_ID
-xcodebuild -project TaskHUD.xcodeproj -scheme TaskHUD \
+xcodebuild -project vTask.xcodeproj -scheme vTask \
   -skipPackagePluginValidation -configuration Debug build
 ```
 

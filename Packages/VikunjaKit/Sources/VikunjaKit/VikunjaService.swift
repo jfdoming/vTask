@@ -99,7 +99,7 @@ public actor VikunjaService: VikunjaServing {
 
             try await validateAPITokenCompatibility()
 
-            // Project access is part of validation because TaskHUD needs project read
+            // Project access is part of validation because vTask needs project read
             // scope in addition to a syntactically valid token.
             _ = try await fetchProjectsWithoutGate()
             VikunjaDiagnostics.event("context=validate-connection stage=projects outcome=accepted")
@@ -342,7 +342,7 @@ private extension VikunjaService {
             for wireProject in wireProjects {
                 // Vikunja appends a synthetic, read-only Favorites project when
                 // the user has favorite tasks. It is not a creation destination
-                // or a real task project, so it must not enter TaskHUD selection.
+                // or a real task project, so it must not enter vTask selection.
                 if wireProject.id == Self.favoritesPseudoProjectID {
                     continue
                 }

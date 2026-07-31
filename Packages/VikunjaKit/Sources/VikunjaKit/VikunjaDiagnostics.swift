@@ -8,7 +8,7 @@ import OSLog
 /// and response bodies.
 enum VikunjaDiagnostics {
     private static let logger = Logger(
-        subsystem: "me.jfdoming.TaskHUD",
+        subsystem: "me.jfdoming.vTask",
         category: "VikunjaAPI"
     )
 

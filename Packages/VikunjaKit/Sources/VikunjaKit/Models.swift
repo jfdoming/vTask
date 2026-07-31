@@ -77,7 +77,7 @@ public enum ProjectPermission: Int64, Codable, Hashable, Sendable {
     }
 }
 
-/// A project exposed to the TaskHUD UI.
+/// A project exposed to the vTask UI.
 public struct ProjectSummary: Codable, Hashable, Identifiable, Sendable {
     public let id: Int64
     public let title: String
@@ -156,7 +156,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The small task-creation surface supported by TaskHUD v1.
+/// The small task-creation surface supported by vTask v1.
 public struct NewTask: Codable, Hashable, Sendable {
     public let title: String
     public let dueDate: Date?

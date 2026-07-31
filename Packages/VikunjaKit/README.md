@@ -1,6 +1,6 @@
 # VikunjaKit
 
-`VikunjaKit` is TaskHUD's narrow Swift 6 client for Vikunja API v2. The checked-in
+`VikunjaKit` is vTask's narrow Swift 6 client for Vikunja API v2. The checked-in
 OpenAPI v2.4.0 snapshot is generated at build time, but generated symbols remain
 internal. App code and test fakes depend only on `VikunjaServing` and the public
 domain models.

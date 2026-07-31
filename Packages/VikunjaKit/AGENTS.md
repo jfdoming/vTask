@@ -1,7 +1,7 @@
 # VikunjaKit Agent Guide
 
 This guide applies to the local `VikunjaKit` package. The package isolates the
-generated Vikunja client and all wire-format compatibility work from TaskHUD's UI.
+generated Vikunja client and all wire-format compatibility work from vTask's UI.
 The repository-root `AGENTS.md` also applies.
 
 ## Public Boundary

@@ -1,8 +1,8 @@
-# TaskHUD
+# vTask
 
-TaskHUD is a native macOS menu-bar application that gives you a simple way to quickly view your active Vikunja tasks.
+vTask is a native macOS menu-bar application that gives you a simple way to quickly view your active Vikunja tasks.
 
-![TaskHUD showing a queue of Vikunja tasks](docs/taskhud-screenshot.jpg)
+![vTask showing a queue of Vikunja tasks](docs/vtask-screenshot.jpg)
 
 ## Requirements
 

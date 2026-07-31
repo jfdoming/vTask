@@ -44,9 +44,9 @@ extension ServiceError: LocalizedError {
         case .server(let statusCode, let message):
             message.isEmpty ? "Vikunja returned an error (HTTP \(statusCode))." : message
         case .invalidResponse:
-            "Vikunja returned a response TaskHUD could not understand."
+            "Vikunja returned a response vTask could not understand."
         case .networkUnavailable:
-            "TaskHUD could not reach the Vikunja server."
+            "vTask could not reach the Vikunja server."
         }
     }
 }

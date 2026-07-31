@@ -2,9 +2,8 @@
 
 ## Supported Versions
 
-TaskHUD has not yet published a stable release. Security fixes are made on the
-`main` branch and will be included in the next release. Once releases are
-available, only the latest release will receive security fixes.
+vTask does not make releases. Security fixes are made on the
+`main` branch, and only reports on the latest version of the code will be considered valid.
 
 ## Reporting a Vulnerability
 
