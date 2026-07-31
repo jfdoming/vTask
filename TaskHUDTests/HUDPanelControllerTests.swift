@@ -72,6 +72,7 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.hostedContentHorizontalCenterOffset, 0, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
+        XCTAssertEqual(controller.chromeFrame.size, controller.frame.size)
 
         controller.resizeToFitContent(animated: false)
 
@@ -82,6 +83,7 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.hostedContentHorizontalCenterOffset, 0, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentWidth, 400, accuracy: 0.5)
         XCTAssertEqual(controller.hostedContentHeight, 300, accuracy: 0.5)
+        XCTAssertEqual(controller.chromeFrame.size, controller.frame.size)
 
         controller.setRootView(Color.clear.frame(width: 400, height: 300))
 
@@ -96,6 +98,7 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.frame.height, 300, accuracy: 0.5)
         XCTAssertEqual(controller.frame.midX, initialTopCenter.x, accuracy: 0.5)
         XCTAssertEqual(controller.frame.maxY, initialTopCenter.y, accuracy: 0.5)
+        XCTAssertEqual(controller.chromeFrame.size, controller.frame.size)
 
         controller.setRootView(Color.clear.frame(width: 440, height: 360))
         controller.resizeToFitContent(animated: false)

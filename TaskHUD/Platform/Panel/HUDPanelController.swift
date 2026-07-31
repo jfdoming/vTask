@@ -36,6 +36,17 @@ private struct HUDHostedContent: View {
     }
 }
 
+private struct HUDPanelChrome: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(.white.opacity(0.14), lineWidth: 1)
+            }
+    }
+}
+
 /// Owns the HUD window for the process lifetime and bridges SwiftUI into AppKit.
 ///
 /// The application coordinator should retain one instance and use `show()`,
@@ -46,6 +57,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     static let defaultContentSize = NSSize(width: 400, height: 300)
 
     private let panel: HUDPanel
+    private let chromeHostingController: NSHostingController<HUDPanelChrome>
     private let hostingController: NSHostingController<AnyView>
     private let contentController: NSViewController
     private let frameStore: any PanelFrameStoring
@@ -86,6 +98,11 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         return contentController.view.bounds.midX - hostingController.view.frame.midX
     }
 
+    var chromeFrame: NSRect {
+        contentController.view.layoutSubtreeIfNeeded()
+        return chromeHostingController.view.frame
+    }
+
     init<Content: View>(
         rootView: Content,
         frameStore: any PanelFrameStoring = UserDefaultsPanelFrameStore(),
@@ -95,6 +112,7 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         self.frameStore = frameStore
         self.animationsAllowed = animationsAllowed
         self.hostedContentLayout = hostedContentLayout
+        chromeHostingController = NSHostingController(rootView: HUDPanelChrome())
         hostingController = NSHostingController(
             rootView: AnyView(
                 HUDHostedContent(
@@ -206,8 +224,8 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
             on: NSScreen.screens,
             margin: screenMargin
         )
-        panel.setFrame(frame, display: true, animate: shouldAnimate(animated))
-        frameStore.saveFrame(panel.frame)
+        setPanelFrame(frame, animated: shouldAnimate(animated))
+        frameStore.saveFrame(frame)
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -225,14 +243,18 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
     }
 
     private func configurePanel() {
+        let chromeView = chromeHostingController.view
         let hostedView = hostingController.view
         hostingController.sizingOptions = [.intrinsicContentSize]
+        chromeView.translatesAutoresizingMaskIntoConstraints = false
         hostedView.translatesAutoresizingMaskIntoConstraints = false
         hostedView.setContentHuggingPriority(.defaultLow, for: .horizontal)
         hostedView.setContentHuggingPriority(.defaultLow, for: .vertical)
         hostedView.setContentCompressionResistancePriority(.required, for: .horizontal)
         hostedView.setContentCompressionResistancePriority(.required, for: .vertical)
 
+        contentController.addChild(chromeHostingController)
+        contentController.view.addSubview(chromeView)
         contentController.addChild(hostingController)
         contentController.view.addSubview(hostedView)
         // Keep SwiftUI's layout surface from shrinking with the panel viewport.
@@ -253,6 +275,10 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
             equalTo: contentController.view.trailingAnchor
         )
         NSLayoutConstraint.activate([
+            chromeView.leadingAnchor.constraint(equalTo: contentController.view.leadingAnchor),
+            chromeView.trailingAnchor.constraint(equalTo: contentController.view.trailingAnchor),
+            chromeView.topAnchor.constraint(equalTo: contentController.view.topAnchor),
+            chromeView.bottomAnchor.constraint(equalTo: contentController.view.bottomAnchor),
             hostedView.topAnchor.constraint(equalTo: contentController.view.topAnchor),
             minimumHostedContentWidthConstraint,
             minimumHostedContentHeightConstraint,
@@ -260,6 +286,10 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
         updateHostedContentAnchor(.center)
 
         panel.contentViewController = contentController
+        contentController.view.wantsLayer = true
+        contentController.view.layer?.cornerRadius = 16
+        contentController.view.layer?.cornerCurve = .continuous
+        contentController.view.layer?.masksToBounds = true
         panel.delegate = self
         panel.level = .floating
         panel.collectionBehavior = [
@@ -356,6 +386,25 @@ final class HUDPanelController: NSObject, NSWindowDelegate {
 
     private func shouldAnimate(_ requested: Bool) -> Bool {
         requested && animationsAllowed()
+    }
+
+    private func setPanelFrame(_ frame: NSRect, animated: Bool) {
+        guard animated else {
+            panel.setFrame(frame, display: true)
+            return
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = HUDMotion.expandCollapseDuration
+            context.timingFunction = CAMediaTimingFunction(
+                controlPoints:
+                    Float(HUDMotion.expandCollapseControlPoint1.x),
+                    Float(HUDMotion.expandCollapseControlPoint1.y),
+                    Float(HUDMotion.expandCollapseControlPoint2.x),
+                    Float(HUDMotion.expandCollapseControlPoint2.y)
+            )
+            panel.animator().setFrame(frame, display: true)
+        }
     }
 
     private func updatePanelAnimationBehavior() {

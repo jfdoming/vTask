@@ -24,13 +24,6 @@ struct HUDView: View {
             maxWidth: HUDLayout.expandedWidth
         )
         .fixedSize(horizontal: model.isCollapsed, vertical: false)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(.white.opacity(0.14), lineWidth: 1)
-        }
-        .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
         .accessibilityIdentifier("taskhud.root")
     }
 
@@ -49,13 +42,16 @@ struct HUDView: View {
         VStack(spacing: 0) {
             header
 
-            if model.isCollapsed {
-                collapsedContent
-            } else {
-                expandedContent
+            Group {
+                if model.isCollapsed {
+                    collapsedContent
+                } else {
+                    expandedContent
+                }
             }
+            .contentTransition(.opacity)
+            .animation(expandCollapseAnimation, value: model.isCollapsed)
         }
-        .animation(nil, value: model.isCollapsed)
     }
 
     @ViewBuilder
@@ -128,11 +124,7 @@ struct HUDView: View {
                 help: model.isCollapsed ? "Expand" : "Collapse",
                 rotationDegrees: collapseRotationDegrees
             ) {
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                withTransaction(transaction) {
-                    model.toggleCollapsed()
-                }
+                model.toggleCollapsed()
             }
             .accessibilityIdentifier("taskhud.collapse")
         }
@@ -142,7 +134,7 @@ struct HUDView: View {
             collapseRotationDegrees = model.isCollapsed ? -90 : 0
         }
         .onChange(of: model.isCollapsed) { _, isCollapsed in
-            withAnimation(motionAnimation) {
+            withAnimation(expandCollapseAnimation) {
                 collapseRotationDegrees = isCollapsed ? -90 : 0
             }
         }
@@ -253,6 +245,20 @@ struct HUDView: View {
             reduceMotion: accessibilityReduceMotion
         ) else { return nil }
         return .easeInOut(duration: 0.18)
+    }
+
+    private var expandCollapseAnimation: Animation? {
+        guard MotionPolicy.allowsAnimations(
+            userEnabled: model.interfaceAnimationsEnabled,
+            reduceMotion: accessibilityReduceMotion
+        ) else { return nil }
+        return .timingCurve(
+            HUDMotion.expandCollapseControlPoint1.x,
+            HUDMotion.expandCollapseControlPoint1.y,
+            HUDMotion.expandCollapseControlPoint2.x,
+            HUDMotion.expandCollapseControlPoint2.y,
+            duration: HUDMotion.expandCollapseDuration
+        )
     }
 
     private var taskRowTransition: AnyTransition {
