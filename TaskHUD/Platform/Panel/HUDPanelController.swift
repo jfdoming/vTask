@@ -7,6 +7,17 @@ enum HUDHorizontalAnchor: CaseIterable, Equatable {
     case trailing
 }
 
+private struct HUDHorizontalAnchorEnvironmentKey: EnvironmentKey {
+    static let defaultValue = HUDHorizontalAnchor.center
+}
+
+extension EnvironmentValues {
+    var hudHorizontalAnchor: HUDHorizontalAnchor {
+        get { self[HUDHorizontalAnchorEnvironmentKey.self] }
+        set { self[HUDHorizontalAnchorEnvironmentKey.self] = newValue }
+    }
+}
+
 @MainActor
 private final class HUDHostedContentLayout: ObservableObject {
     @Published var horizontalAnchor: HUDHorizontalAnchor = .center
@@ -17,11 +28,13 @@ private struct HUDHostedContent: View {
     let content: AnyView
 
     var body: some View {
-        content.frame(
-            maxWidth: .infinity,
-            maxHeight: .infinity,
-            alignment: alignment
-        )
+        content
+            .environment(\.hudHorizontalAnchor, layout.horizontalAnchor)
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: alignment
+            )
     }
 
     private var alignment: Alignment {

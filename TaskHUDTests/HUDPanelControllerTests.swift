@@ -117,6 +117,16 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(controller.hostedContentHeight, 360, accuracy: 0.5)
     }
 
+    func testQueueCrossfadeLayoutReportsOnlyTheActiveLayerSize() {
+        let expandedSize = queueCrossfadeFittingSize(isCollapsed: false)
+        let collapsedSize = queueCrossfadeFittingSize(isCollapsed: true)
+
+        XCTAssertEqual(expandedSize.width, 400, accuracy: 0.5)
+        XCTAssertEqual(expandedSize.height, 200, accuracy: 0.5)
+        XCTAssertEqual(collapsedSize.width, 240, accuracy: 0.5)
+        XCTAssertEqual(collapsedSize.height, 40, accuracy: 0.5)
+    }
+
     private func snappedFrame(fromX x: CGFloat) -> NSRect {
         HUDPanelController.snappedToNearestTopAnchor(
             NSRect(origin: NSPoint(x: x, y: 250), size: panelSize),
@@ -141,6 +151,21 @@ final class HUDPanelControllerTests: XCTestCase {
             anchoredAt: horizontalAnchor,
             in: visibleFrame
         )
+    }
+
+    private func queueCrossfadeFittingSize(isCollapsed: Bool) -> NSSize {
+        let hostingView = NSHostingView(
+            rootView: HUDQueueCrossfadeLayout(
+                isCollapsed: isCollapsed,
+                horizontalAnchor: .center
+            ) {
+                Color.clear.frame(width: 400, height: 200)
+                Color.clear.frame(width: 240, height: 40)
+            }
+            .fixedSize()
+        )
+        hostingView.layoutSubtreeIfNeeded()
+        return hostingView.fittingSize
     }
 }
 

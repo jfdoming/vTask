@@ -4,7 +4,9 @@ import VikunjaKit
 struct HUDView: View {
     @Bindable var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.hudHorizontalAnchor) private var horizontalAnchor
     @State private var collapseRotationDegrees = 0.0
+    @State private var queueCollapseProgress = 0.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,15 +44,36 @@ struct HUDView: View {
         VStack(spacing: 0) {
             header
 
-            Group {
-                if model.isCollapsed {
-                    collapsedContent
-                } else {
-                    expandedContent
-                }
+            queueContent
+        }
+    }
+
+    private var queueContent: some View {
+        HUDQueueCrossfadeLayout(
+            isCollapsed: model.isCollapsed,
+            horizontalAnchor: horizontalAnchor
+        ) {
+            expandedContent
+                .frame(width: HUDLayout.expandedWidth)
+                .opacity(1 - queueCollapseProgress)
+                .allowsHitTesting(!model.isCollapsed)
+                .accessibilityHidden(model.isCollapsed)
+
+            VStack(spacing: 0) {
+                collapsedContent
             }
-            .contentTransition(.opacity)
-            .animation(expandCollapseAnimation, value: model.isCollapsed)
+                .fixedSize(horizontal: true, vertical: true)
+                .opacity(queueCollapseProgress)
+                .allowsHitTesting(model.isCollapsed)
+                .accessibilityHidden(!model.isCollapsed)
+        }
+        .onAppear {
+            queueCollapseProgress = model.isCollapsed ? 1 : 0
+        }
+        .onChange(of: model.isCollapsed) { _, isCollapsed in
+            withAnimation(queueCrossfadeAnimation) {
+                queueCollapseProgress = isCollapsed ? 1 : 0
+            }
         }
     }
 
@@ -261,6 +284,14 @@ struct HUDView: View {
         )
     }
 
+    private var queueCrossfadeAnimation: Animation? {
+        guard MotionPolicy.allowsAnimations(
+            userEnabled: model.interfaceAnimationsEnabled,
+            reduceMotion: accessibilityReduceMotion
+        ) else { return nil }
+        return .linear(duration: HUDMotion.expandCollapseDuration)
+    }
+
     private var taskRowTransition: AnyTransition {
         .asymmetric(
             insertion: .opacity.combined(with: .move(edge: .top)),
@@ -310,6 +341,45 @@ enum HUDLayout {
 
     static func queueHeight(taskCount: Int, rowHeight: CGFloat) -> CGFloat {
         CGFloat(min(max(taskCount, 1), maximumVisibleTaskRows)) * rowHeight
+    }
+}
+
+struct HUDQueueCrossfadeLayout: Layout {
+    let isCollapsed: Bool
+    let horizontalAnchor: HUDHorizontalAnchor
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        return subviews[isCollapsed ? 1 : 0].sizeThatFits(.unspecified)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let x: CGFloat
+            switch horizontalAnchor {
+            case .leading:
+                x = bounds.minX
+            case .center:
+                x = bounds.midX - size.width / 2
+            case .trailing:
+                x = bounds.maxX - size.width
+            }
+            subview.place(
+                at: CGPoint(x: x, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(size)
+            )
+        }
     }
 }
 
