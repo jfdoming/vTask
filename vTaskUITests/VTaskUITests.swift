@@ -16,6 +16,41 @@ final class VTaskUITests: XCTestCase {
         return app
     }
 
+    private func waitForForeground(
+        _ app: XCUIApplication,
+        timeout: TimeInterval = 3
+    ) -> XCTWaiter.Result {
+        let foreground = XCTNSPredicateExpectation(
+            predicate: NSPredicate(
+                format: "state == %d",
+                XCUIApplication.State.runningForeground.rawValue
+            ),
+            object: app
+        )
+        return XCTWaiter.wait(for: [foreground], timeout: timeout)
+    }
+
+    @MainActor
+    func testSettingsFromMenuBarBecomeForeground() {
+        let app = launchApp()
+        defer { app.terminate() }
+
+        let finder = XCUIApplication(bundleIdentifier: "com.apple.finder")
+        finder.activate()
+        XCTAssertEqual(waitForForeground(finder), .completed)
+
+        let statusItem = app.statusItems.firstMatch
+        XCTAssertTrue(statusItem.waitForExistence(timeout: 3))
+        statusItem.click()
+
+        let settingsItem = app.menuItems["Settings…"]
+        XCTAssertTrue(settingsItem.waitForExistence(timeout: 3))
+        settingsItem.click()
+
+        XCTAssertEqual(waitForForeground(app), .completed)
+        XCTAssertTrue(app.windows["Connection"].waitForExistence(timeout: 3))
+    }
+
     @MainActor
     func testRecentCompletionCanBeUnmarked() {
         let app = launchApp()
