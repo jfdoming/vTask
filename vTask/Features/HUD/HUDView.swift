@@ -9,8 +9,7 @@ struct HUDView: View {
     @State private var collapseRotationDegrees = 0.0
     @State private var queueCollapseProgress = 0.0
     @State private var refreshRotationDegrees = 0.0
-    @State private var refreshRotationShouldContinue = false
-    @State private var isRefreshRotationRunning = false
+    @State private var refreshRotationSequence = RefreshRotationSequence()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -141,7 +140,7 @@ struct HUDView: View {
                     systemName: "arrow.clockwise",
                     help: "Refresh",
                     rotationDegrees: refreshRotationDegrees,
-                    rotationCenterOffset: CGSize(width: 0.3, height: -1.1)
+                    rotationCenterOffset: CGSize(width: 0.05, height: -1.35)
                 ) {
                     Task {
                         guard await model.commitTaskTitleEditIfNeeded() else { return }
@@ -182,6 +181,12 @@ struct HUDView: View {
             }
             .onChange(of: model.isRefreshIndicatorVisible) { _, isRefreshing in
                 updateRefreshRotation(isRefreshing: isRefreshing)
+            }
+            .onChange(of: model.interfaceAnimationsEnabled) {
+                updateRefreshRotation(isRefreshing: model.isRefreshIndicatorVisible)
+            }
+            .onChange(of: accessibilityReduceMotion) {
+                updateRefreshRotation(isRefreshing: model.isRefreshIndicatorVisible)
             }
         }
     }
@@ -300,35 +305,42 @@ struct HUDView: View {
     }
 
     private func updateRefreshRotation(isRefreshing: Bool) {
-        refreshRotationShouldContinue = isRefreshing
-        guard isRefreshing,
-              !isRefreshRotationRunning,
-              let animation = refreshRotationAnimation
-        else { return }
-
-        isRefreshRotationRunning = true
-        animateRefreshRevolution(using: animation)
+        let action = refreshRotationSequence.refreshActivityChanged(
+            isActive: isRefreshing,
+            animationsAllowed: refreshAnimationsAllowed
+        )
+        performRefreshRotationAction(action)
     }
 
-    private func animateRefreshRevolution(using animation: Animation) {
-        withAnimation(animation, completionCriteria: .logicallyComplete) {
-            refreshRotationDegrees += 360
-        } completion: {
-            if refreshRotationShouldContinue, let animation = refreshRotationAnimation {
-                animateRefreshRevolution(using: animation)
-            } else {
-                isRefreshRotationRunning = false
-                refreshRotationDegrees.formTruncatingRemainder(dividingBy: 360)
-            }
+    private func performRefreshRotationAction(_ action: RefreshRotationSequence.Action?) {
+        switch action {
+        case .spinLinearly:
+            animateRefreshSegment(using: .linear(duration: 0.2))
+        case .easeToStop:
+            animateRefreshSegment(using: .easeOut(duration: 0.2))
+        case .stop:
+            refreshRotationDegrees = 0
+        case nil:
+            break
         }
     }
 
-    private var refreshRotationAnimation: Animation? {
-        guard MotionPolicy.allowsAnimations(
+    private func animateRefreshSegment(using animation: Animation) {
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
+            refreshRotationDegrees += 180
+        } completion: {
+            let action = refreshRotationSequence.segmentCompleted(
+                animationsAllowed: refreshAnimationsAllowed
+            )
+            performRefreshRotationAction(action)
+        }
+    }
+
+    private var refreshAnimationsAllowed: Bool {
+        MotionPolicy.allowsAnimations(
             userEnabled: model.interfaceAnimationsEnabled,
             reduceMotion: accessibilityReduceMotion
-        ) else { return nil }
-        return .easeOut(duration: 0.4)
+        )
     }
 
     private var expandCollapseAnimation: Animation? {
@@ -536,6 +548,66 @@ struct HUDQueueCrossfadeLayout: Layout {
                 anchor: .topLeading,
                 proposal: ProposedViewSize(size)
             )
+        }
+    }
+}
+
+struct RefreshRotationSequence {
+    enum Phase: Equatable {
+        case idle
+        case approachingEaseBoundary
+        case passingEaseBoundary
+        case finishing
+    }
+
+    enum Action: Equatable {
+        case spinLinearly
+        case easeToStop
+        case stop
+    }
+
+    private(set) var phase = Phase.idle
+    private var isRefreshActive = false
+
+    mutating func refreshActivityChanged(
+        isActive: Bool,
+        animationsAllowed: Bool
+    ) -> Action? {
+        isRefreshActive = isActive
+        guard phase == .idle, isActive, animationsAllowed else { return nil }
+
+        phase = .approachingEaseBoundary
+        return .spinLinearly
+    }
+
+    mutating func segmentCompleted(animationsAllowed: Bool) -> Action? {
+        guard animationsAllowed else {
+            phase = .idle
+            return .stop
+        }
+
+        switch phase {
+        case .idle:
+            return nil
+        case .approachingEaseBoundary:
+            guard !isRefreshActive else {
+                phase = .passingEaseBoundary
+                return .spinLinearly
+            }
+
+            phase = .finishing
+            return .easeToStop
+        case .passingEaseBoundary:
+            phase = .approachingEaseBoundary
+            return .spinLinearly
+        case .finishing:
+            guard isRefreshActive else {
+                phase = .idle
+                return .stop
+            }
+
+            phase = .approachingEaseBoundary
+            return .spinLinearly
         }
     }
 }

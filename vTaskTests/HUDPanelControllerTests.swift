@@ -169,6 +169,66 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(refreshingSize.height, restingSize.height, accuracy: 0.5)
     }
 
+    func testShortRefreshEasesToStopWithinItsFirstRevolution() {
+        var sequence = RefreshRotationSequence()
+
+        XCTAssertEqual(
+            sequence.refreshActivityChanged(isActive: true, animationsAllowed: true),
+            .spinLinearly
+        )
+        XCTAssertEqual(sequence.phase, .approachingEaseBoundary)
+        XCTAssertNil(
+            sequence.refreshActivityChanged(isActive: false, animationsAllowed: true)
+        )
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: true), .easeToStop)
+        XCTAssertEqual(sequence.phase, .finishing)
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: true), .stop)
+        XCTAssertEqual(sequence.phase, .idle)
+    }
+
+    func testLongRefreshPassesEaseBoundaryAndWaitsForTheNextRevolution() {
+        var sequence = RefreshRotationSequence()
+
+        _ = sequence.refreshActivityChanged(isActive: true, animationsAllowed: true)
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: true), .spinLinearly)
+        XCTAssertEqual(sequence.phase, .passingEaseBoundary)
+        _ = sequence.refreshActivityChanged(isActive: false, animationsAllowed: true)
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: true), .spinLinearly)
+        XCTAssertEqual(sequence.phase, .approachingEaseBoundary)
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: true), .easeToStop)
+        XCTAssertEqual(sequence.phase, .finishing)
+    }
+
+    func testRefreshRotationResumesLinearSpinningWhenRefreshRestartsWhileFinishing() {
+        var sequence = RefreshRotationSequence()
+
+        _ = sequence.refreshActivityChanged(isActive: true, animationsAllowed: true)
+        _ = sequence.refreshActivityChanged(isActive: false, animationsAllowed: true)
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: true), .easeToStop)
+        XCTAssertNil(
+            sequence.refreshActivityChanged(isActive: true, animationsAllowed: true)
+        )
+
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: true), .spinLinearly)
+        XCTAssertEqual(sequence.phase, .approachingEaseBoundary)
+    }
+
+    func testRefreshRotationStopsWithoutFinishingAnimationWhenMotionIsDisabled() {
+        var sequence = RefreshRotationSequence()
+
+        XCTAssertNil(
+            sequence.refreshActivityChanged(isActive: true, animationsAllowed: false)
+        )
+        XCTAssertEqual(sequence.phase, .idle)
+
+        XCTAssertEqual(
+            sequence.refreshActivityChanged(isActive: true, animationsAllowed: true),
+            .spinLinearly
+        )
+        XCTAssertEqual(sequence.segmentCompleted(animationsAllowed: false), .stop)
+        XCTAssertEqual(sequence.phase, .idle)
+    }
+
     func testHeaderViewportLayoutAlignsContentWithSnappedEdge() {
         let bounds = CGRect(x: 50, y: 0, width: 240, height: 40)
 
@@ -242,7 +302,7 @@ final class HUDPanelControllerTests: XCTestCase {
                 systemName: "arrow.clockwise",
                 help: "Refresh",
                 rotationDegrees: rotationDegrees,
-                rotationCenterOffset: CGSize(width: 0.3, height: -1.1),
+                rotationCenterOffset: CGSize(width: 0.05, height: -1.35),
                 action: {}
             )
         )
