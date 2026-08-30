@@ -121,6 +121,46 @@ final class AppModelBehaviorTests: XCTestCase {
         XCTAssertNotNil(model.errorMessage)
     }
 
+    func testOnlyUserInitiatedRefreshShowsRefreshIndicator() async throws {
+        let gate = AsyncGate()
+        await gate.open()
+        let service = BehaviorFakeVikunjaService(
+            tasks: [makeTask(id: 24)],
+            fetchGate: gate
+        )
+        let model = try makeConfiguredModel(service: service)
+        defer { model.stop() }
+        await model.start()
+
+        await gate.close()
+        let automaticRefresh = Task { await model.refresh() }
+        while await service.fetchCount() < 2 {
+            await Task.yield()
+        }
+
+        XCTAssertTrue(model.isRefreshing)
+        XCTAssertFalse(model.isRefreshIndicatorVisible)
+
+        await gate.open()
+        await automaticRefresh.value
+        XCTAssertFalse(model.isRefreshing)
+        XCTAssertFalse(model.isRefreshIndicatorVisible)
+
+        await gate.close()
+        let manualRefresh = Task { await model.refresh(showProgress: true) }
+        while await service.fetchCount() < 3 {
+            await Task.yield()
+        }
+
+        XCTAssertTrue(model.isRefreshing)
+        XCTAssertTrue(model.isRefreshIndicatorVisible)
+
+        await gate.open()
+        await manualRefresh.value
+        XCTAssertFalse(model.isRefreshing)
+        XCTAssertFalse(model.isRefreshIndicatorVisible)
+    }
+
     func testWhitespaceQuickEntryTitleIsRejectedWithoutMutation() async throws {
         let original = makeTask(id: 30)
         let service = BehaviorFakeVikunjaService(tasks: [original])
@@ -483,5 +523,9 @@ private actor AsyncGate {
         let pendingWaiters = waiters
         waiters.removeAll()
         pendingWaiters.forEach { $0.resume() }
+    }
+
+    func close() {
+        isOpen = false
     }
 }

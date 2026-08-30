@@ -20,7 +20,7 @@ struct MenuBarContent: View {
         Button("Refresh") {
             Task {
                 guard await model.commitTaskTitleEditIfNeeded() else { return }
-                await model.refresh()
+                await model.refresh(showProgress: true)
             }
         }
         .disabled(model.setupPhase != .ready || model.isRefreshing)

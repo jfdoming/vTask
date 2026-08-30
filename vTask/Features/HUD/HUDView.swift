@@ -134,7 +134,7 @@ struct HUDView: View {
 
                 Spacer(minLength: 8)
 
-                if model.isRefreshing {
+                if model.isRefreshIndicatorVisible {
                     ProgressView()
                         .controlSize(.small)
                         .accessibilityLabel("Refreshing tasks")
@@ -143,7 +143,7 @@ struct HUDView: View {
                 HUDIconButton(systemName: "arrow.clockwise", help: "Refresh") {
                     Task {
                         guard await model.commitTaskTitleEditIfNeeded() else { return }
-                        await model.refresh()
+                        await model.refresh(showProgress: true)
                     }
                 }
                 .disabled(

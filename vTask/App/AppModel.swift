@@ -84,6 +84,7 @@ final class AppModel {
     var tasks: [TaskSummary] = []
     var availableProjects: [ProjectSummary] = []
     var isRefreshing = false
+    private(set) var isRefreshIndicatorVisible = false
     private(set) var hasLoadedTasks = false
     var isConnecting = false
     var mutatingTaskID: Int64?
@@ -368,7 +369,7 @@ final class AppModel {
         }
     }
 
-    func refresh() async {
+    func refresh(showProgress: Bool = false) async {
         guard setupPhase == .ready || setupPhase == .loading,
               let service,
               !isRefreshing,
@@ -381,7 +382,9 @@ final class AppModel {
 
         pruneExpiredCompletedTasks()
         isRefreshing = true
+        isRefreshIndicatorVisible = showProgress
         defer {
+            isRefreshIndicatorVisible = false
             isRefreshing = false
             contentDidChange?(.immediate)
         }
