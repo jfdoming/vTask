@@ -159,6 +159,16 @@ final class HUDPanelControllerTests: XCTestCase {
         XCTAssertEqual(hostingView.fittingSize.height, 40, accuracy: 0.5)
     }
 
+    func testHUDIconButtonKeepsItsSizeWhileRotating() {
+        let restingSize = iconButtonFittingSize(rotationDegrees: 0)
+        let refreshingSize = iconButtonFittingSize(rotationDegrees: 225)
+
+        XCTAssertEqual(restingSize.width, 30, accuracy: 0.5)
+        XCTAssertEqual(restingSize.height, 30, accuracy: 0.5)
+        XCTAssertEqual(refreshingSize.width, restingSize.width, accuracy: 0.5)
+        XCTAssertEqual(refreshingSize.height, restingSize.height, accuracy: 0.5)
+    }
+
     func testHeaderViewportLayoutAlignsContentWithSnappedEdge() {
         let bounds = CGRect(x: 50, y: 0, width: 240, height: 40)
 
@@ -224,6 +234,20 @@ final class HUDPanelControllerTests: XCTestCase {
             for: frame,
             in: visibleFrame
         )
+    }
+
+    private func iconButtonFittingSize(rotationDegrees: Double) -> NSSize {
+        let hostingView = NSHostingView(
+            rootView: HUDIconButton(
+                systemName: "arrow.clockwise",
+                help: "Refresh",
+                rotationDegrees: rotationDegrees,
+                rotationCenterOffset: CGSize(width: 0.3, height: -1.1),
+                action: {}
+            )
+        )
+        hostingView.layoutSubtreeIfNeeded()
+        return hostingView.fittingSize
     }
 
     private func resizedFrame(

@@ -8,6 +8,9 @@ struct HUDView: View {
     @Environment(\.hudViewportWidth) private var viewportWidth
     @State private var collapseRotationDegrees = 0.0
     @State private var queueCollapseProgress = 0.0
+    @State private var refreshRotationDegrees = 0.0
+    @State private var refreshRotationShouldContinue = false
+    @State private var isRefreshRotationRunning = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -134,13 +137,12 @@ struct HUDView: View {
 
                 Spacer(minLength: 8)
 
-                if model.isRefreshIndicatorVisible {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Refreshing tasks")
-                }
-
-                HUDIconButton(systemName: "arrow.clockwise", help: "Refresh") {
+                HUDIconButton(
+                    systemName: "arrow.clockwise",
+                    help: "Refresh",
+                    rotationDegrees: refreshRotationDegrees,
+                    rotationCenterOffset: CGSize(width: 0.3, height: -1.1)
+                ) {
                     Task {
                         guard await model.commitTaskTitleEditIfNeeded() else { return }
                         await model.refresh(showProgress: true)
@@ -149,6 +151,9 @@ struct HUDView: View {
                 .disabled(
                     model.isRefreshing
                         || model.mutatingTaskID != nil
+                )
+                .accessibilityLabel(
+                    model.isRefreshIndicatorVisible ? "Refreshing tasks" : "Refresh"
                 )
                 .accessibilityIdentifier("vtask.refresh")
 
@@ -168,11 +173,15 @@ struct HUDView: View {
             .padding(.vertical, 3)
             .onAppear {
                 collapseRotationDegrees = model.isCollapsed ? -90 : 0
+                updateRefreshRotation(isRefreshing: model.isRefreshIndicatorVisible)
             }
             .onChange(of: model.isCollapsed) { _, isCollapsed in
                 withAnimation(expandCollapseAnimation) {
                     collapseRotationDegrees = isCollapsed ? -90 : 0
                 }
+            }
+            .onChange(of: model.isRefreshIndicatorVisible) { _, isRefreshing in
+                updateRefreshRotation(isRefreshing: isRefreshing)
             }
         }
     }
@@ -288,6 +297,38 @@ struct HUDView: View {
             reduceMotion: accessibilityReduceMotion
         ) else { return nil }
         return .easeInOut(duration: 0.18)
+    }
+
+    private func updateRefreshRotation(isRefreshing: Bool) {
+        refreshRotationShouldContinue = isRefreshing
+        guard isRefreshing,
+              !isRefreshRotationRunning,
+              let animation = refreshRotationAnimation
+        else { return }
+
+        isRefreshRotationRunning = true
+        animateRefreshRevolution(using: animation)
+    }
+
+    private func animateRefreshRevolution(using animation: Animation) {
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
+            refreshRotationDegrees += 360
+        } completion: {
+            if refreshRotationShouldContinue, let animation = refreshRotationAnimation {
+                animateRefreshRevolution(using: animation)
+            } else {
+                isRefreshRotationRunning = false
+                refreshRotationDegrees.formTruncatingRemainder(dividingBy: 360)
+            }
+        }
+    }
+
+    private var refreshRotationAnimation: Animation? {
+        guard MotionPolicy.allowsAnimations(
+            userEnabled: model.interfaceAnimationsEnabled,
+            reduceMotion: accessibilityReduceMotion
+        ) else { return nil }
+        return .easeOut(duration: 0.4)
     }
 
     private var expandCollapseAnimation: Animation? {
@@ -499,31 +540,40 @@ struct HUDQueueCrossfadeLayout: Layout {
     }
 }
 
-private struct HUDIconButton: View {
+struct HUDIconButton: View {
     let systemName: String
     let help: String
     let rotationDegrees: Double
+    let rotationCenterOffset: CGSize
     let action: () -> Void
 
     init(
         systemName: String,
         help: String,
         rotationDegrees: Double = 0,
+        rotationCenterOffset: CGSize = .zero,
         action: @escaping () -> Void
     ) {
         self.systemName = systemName
         self.help = help
         self.rotationDegrees = rotationDegrees
+        self.rotationCenterOffset = rotationCenterOffset
         self.action = action
     }
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .frame(width: 18, height: 18)
-                .rotationEffect(.degrees(rotationDegrees), anchor: .center)
-                .frame(width: 30, height: 30)
-                .contentShape(Rectangle())
+            ZStack {
+                Image(systemName: systemName)
+                    .frame(width: 18, height: 18)
+                    .offset(
+                        x: rotationCenterOffset.width,
+                        y: rotationCenterOffset.height
+                    )
+            }
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
+            .rotationEffect(.degrees(rotationDegrees), anchor: .center)
         }
         .buttonStyle(.plain)
         .help(help)
