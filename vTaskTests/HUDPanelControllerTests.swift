@@ -303,6 +303,7 @@ final class HUDPanelControllerTests: XCTestCase {
                 help: "Refresh",
                 rotationDegrees: rotationDegrees,
                 rotationCenterOffset: CGSize(width: 0.05, height: -1.35),
+                rotationAnchorOffset: CGSize(width: 0.125, height: -0.125),
                 action: {}
             )
         )

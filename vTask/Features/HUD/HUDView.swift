@@ -140,7 +140,8 @@ struct HUDView: View {
                     systemName: "arrow.clockwise",
                     help: "Refresh",
                     rotationDegrees: refreshRotationDegrees,
-                    rotationCenterOffset: CGSize(width: 0.05, height: -1.35)
+                    rotationCenterOffset: CGSize(width: 0.05, height: -1.35),
+                    rotationAnchorOffset: CGSize(width: 0.125, height: -0.125)
                 ) {
                     Task {
                         guard await model.commitTaskTitleEditIfNeeded() else { return }
@@ -617,6 +618,7 @@ struct HUDIconButton: View {
     let help: String
     let rotationDegrees: Double
     let rotationCenterOffset: CGSize
+    let rotationAnchorOffset: CGSize
     let action: () -> Void
 
     init(
@@ -624,12 +626,14 @@ struct HUDIconButton: View {
         help: String,
         rotationDegrees: Double = 0,
         rotationCenterOffset: CGSize = .zero,
+        rotationAnchorOffset: CGSize = .zero,
         action: @escaping () -> Void
     ) {
         self.systemName = systemName
         self.help = help
         self.rotationDegrees = rotationDegrees
         self.rotationCenterOffset = rotationCenterOffset
+        self.rotationAnchorOffset = rotationAnchorOffset
         self.action = action
     }
 
@@ -645,7 +649,13 @@ struct HUDIconButton: View {
             }
             .frame(width: 30, height: 30)
             .contentShape(Rectangle())
-            .rotationEffect(.degrees(rotationDegrees), anchor: .center)
+            .rotationEffect(
+                .degrees(rotationDegrees),
+                anchor: UnitPoint(
+                    x: 0.5 + rotationAnchorOffset.width / 30,
+                    y: 0.5 + rotationAnchorOffset.height / 30
+                )
+            )
         }
         .buttonStyle(.plain)
         .help(help)
