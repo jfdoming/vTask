@@ -149,6 +149,65 @@ final class VTaskUITests: XCTestCase {
     }
 
     @MainActor
+    func testTaskFieldsEditInPlaceIndependently() {
+        let app = launchApp()
+        defer { app.terminate() }
+
+        let titleButton = app.buttons["vtask.task.2.title"]
+        let projectButton = app.buttons["vtask.task.2.project"]
+        let deadlineButton = app.buttons["vtask.task.2.deadline"]
+        XCTAssertTrue(titleButton.waitForExistence(timeout: 3))
+        XCTAssertTrue(projectButton.exists)
+        XCTAssertTrue(deadlineButton.exists)
+        XCTAssertGreaterThanOrEqual(titleButton.frame.height, 30)
+        XCTAssertGreaterThanOrEqual(projectButton.frame.height, 30)
+        XCTAssertGreaterThanOrEqual(deadlineButton.frame.height, 30)
+        let projectFrame = projectButton.frame
+        let deadlineFrame = deadlineButton.frame
+        titleButton.click()
+
+        let title = app.textFields["vtask.task.2.titleEditor"]
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertEqual(title.value as? String, "Wire the Vikunja client")
+        XCTAssertEqual(projectButton.frame.origin.x, projectFrame.origin.x, accuracy: 1)
+        XCTAssertEqual(projectButton.frame.origin.y, projectFrame.origin.y, accuracy: 1)
+        XCTAssertEqual(deadlineButton.frame.origin.x, deadlineFrame.origin.x, accuracy: 1)
+        XCTAssertEqual(deadlineButton.frame.origin.y, deadlineFrame.origin.y, accuracy: 1)
+
+        let focused = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == true"),
+            object: title
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 3), .completed)
+        title.typeKey("a", modifierFlags: .command)
+        title.typeText("Blurred in vTask")
+        app.dialogs.firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05))
+            .click()
+        XCTAssertTrue(app.staticTexts["Blurred in vTask"].waitForExistence(timeout: 5))
+        XCTAssertFalse(title.exists)
+
+        app.buttons["vtask.task.2.title"].click()
+        let reopenedTitle = app.textFields["vtask.task.2.titleEditor"]
+        XCTAssertTrue(reopenedTitle.waitForExistence(timeout: 3))
+        reopenedTitle.typeKey("a", modifierFlags: .command)
+        reopenedTitle.typeText("Edited in vTask")
+        // Clicking another field commits and blurs the title before carrying
+        // out the requested interaction; Escape is not required.
+        projectButton.click()
+        let currentProject = app.buttons["vtask.task.2.project.1"]
+        XCTAssertTrue(currentProject.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Edited in vTask"].exists)
+        XCTAssertFalse(reopenedTitle.exists)
+        currentProject.click()
+
+        deadlineButton.click()
+        XCTAssertTrue(
+            app.buttons["vtask.task.2.deadlineRemove"].waitForExistence(timeout: 3)
+        )
+    }
+
+    @MainActor
     func testCollapsedHUDShowsOnlyPinnedTasksAndHidesAddRow() {
         let app = launchApp()
         defer { app.terminate() }

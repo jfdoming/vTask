@@ -231,6 +231,152 @@ final class AppModelTests: XCTestCase {
         model.stop()
     }
 
+    func testInlineTitleEditPrefillsAndReconcilesOnlyTheTitle() async throws {
+        let deadline = Date(timeIntervalSince1970: 1_900_000_000)
+        let service = FakeVikunjaService(tasks: [task(id: 1, dueDate: deadline)])
+        let model = try makeConfiguredModel(service: service)
+        await model.start()
+        var keyInputStates: [Bool] = []
+        model.keyInputDidChange = { keyInputStates.append($0) }
+
+        model.presentTaskTitleEditor(try XCTUnwrap(model.tasks.first))
+
+        XCTAssertEqual(model.titleEditingTaskID, 1)
+        XCTAssertEqual(model.taskTitleDraft, "Task 1")
+
+        model.taskTitleDraft = "  Updated task  "
+        await model.submitTaskTitleEdit()
+
+        let capturedRequest = await service.lastUpdateRequest()
+        let request = try XCTUnwrap(capturedRequest)
+        XCTAssertEqual(request.id, 1)
+        XCTAssertEqual(request.update, .title("Updated task"))
+        XCTAssertEqual(model.tasks.first?.title, "Updated task")
+        XCTAssertEqual(model.tasks.first?.projectID, 1)
+        XCTAssertEqual(model.tasks.first?.dueDate, deadline)
+        XCTAssertNil(model.titleEditingTaskID)
+        XCTAssertEqual(keyInputStates, [true, false])
+        model.stop()
+    }
+
+    func testBlurCommitCoalescesAndAllowsTheNextInteraction() async throws {
+        let service = FakeVikunjaService(tasks: [task(id: 1)])
+        let model = try makeConfiguredModel(service: service)
+        await model.start()
+        model.presentTaskTitleEditor(try XCTUnwrap(model.tasks.first))
+        model.taskTitleDraft = "Saved on blur"
+
+        async let focusCommit = model.commitTaskTitleEditIfNeeded()
+        async let buttonCommit = model.commitTaskTitleEditIfNeeded()
+
+        let focusCommitted = await focusCommit
+        let buttonCommitted = await buttonCommit
+        XCTAssertTrue(focusCommitted)
+        XCTAssertTrue(buttonCommitted)
+        let request = await service.lastUpdateRequest()
+        XCTAssertEqual(request?.update, .title("Saved on blur"))
+        XCTAssertEqual(model.tasks.first?.title, "Saved on blur")
+        XCTAssertNil(model.titleEditingTaskID)
+        model.stop()
+    }
+
+    func testInvalidBlurCommitKeepsTheTitleEditorOpen() async throws {
+        let service = FakeVikunjaService(tasks: [task(id: 1)])
+        let model = try makeConfiguredModel(service: service)
+        await model.start()
+        model.presentTaskTitleEditor(try XCTUnwrap(model.tasks.first))
+        model.taskTitleDraft = "   "
+
+        let committed = await model.commitTaskTitleEditIfNeeded()
+
+        XCTAssertFalse(committed)
+        XCTAssertEqual(model.titleEditingTaskID, 1)
+        XCTAssertEqual(model.taskTitleDraft, "   ")
+        XCTAssertEqual(model.errorMessage, "Enter a task title.")
+        let request = await service.lastUpdateRequest()
+        XCTAssertNil(request)
+        model.stop()
+    }
+
+    func testProjectAndDeadlineUpdatesAreIndependent() async throws {
+        let deadline = Date(timeIntervalSince1970: 1_900_000_000)
+        let service = FakeVikunjaService(tasks: [task(id: 1, dueDate: deadline)])
+        let model = try makeConfiguredModel(
+            service: service,
+            selectedProjectIDs: [1, 99]
+        )
+        await model.start()
+
+        await model.updateTaskProject(taskID: 1, projectID: 99)
+
+        let capturedProjectRequest = await service.lastUpdateRequest()
+        var request = try XCTUnwrap(capturedProjectRequest)
+        XCTAssertEqual(request.update, .project(99))
+        XCTAssertEqual(model.tasks.first?.title, "Task 1")
+        XCTAssertEqual(model.tasks.first?.projectID, 99)
+        XCTAssertEqual(model.tasks.first?.dueDate, deadline)
+
+        await model.updateTaskDueDate(taskID: 1, dueDate: nil)
+
+        let capturedDeadlineRequest = await service.lastUpdateRequest()
+        request = try XCTUnwrap(capturedDeadlineRequest)
+        XCTAssertEqual(request.update, .dueDate(nil))
+        XCTAssertEqual(model.tasks.first?.title, "Task 1")
+        XCTAssertEqual(model.tasks.first?.projectID, 99)
+        XCTAssertNil(model.tasks.first?.dueDate)
+        model.stop()
+    }
+
+    func testProjectUpdateRejectsAnUnselectedDestination() async throws {
+        let service = FakeVikunjaService(tasks: [task(id: 1)])
+        let model = try makeConfiguredModel(service: service)
+        await model.start()
+
+        await model.updateTaskProject(taskID: 1, projectID: 99)
+
+        let request = await service.lastUpdateRequest()
+        XCTAssertNil(request)
+        XCTAssertEqual(model.tasks.first?.projectID, 1)
+        XCTAssertEqual(model.errorMessage, "Choose a writable project.")
+        model.stop()
+    }
+
+    func testFailedInlineTitleEditPreservesDraftAndOriginalTaskForRetry() async throws {
+        let original = task(id: 1)
+        let service = FakeVikunjaService(tasks: [original])
+        await service.setUpdateError(.networkUnavailable)
+        let model = try makeConfiguredModel(service: service)
+        await model.start()
+
+        model.presentTaskTitleEditor(try XCTUnwrap(model.tasks.first))
+        model.taskTitleDraft = "Retry this title"
+        await model.submitTaskTitleEdit()
+
+        XCTAssertEqual(model.titleEditingTaskID, original.id)
+        XCTAssertEqual(model.taskTitleDraft, "Retry this title")
+        XCTAssertEqual(model.tasks, [original])
+        XCTAssertEqual(model.errorMessage, ServiceError.networkUnavailable.errorDescription)
+        XCTAssertNil(model.mutatingTaskID)
+        model.stop()
+    }
+
+    func testCollapsingCancelsInlineTitleEditAndClearsKeyInput() async throws {
+        let model = try makeConfiguredModel(service: FakeVikunjaService(tasks: [task(id: 1)]))
+        await model.start()
+        var keyInputStates: [Bool] = []
+        model.keyInputDidChange = { keyInputStates.append($0) }
+        model.presentTaskTitleEditor(try XCTUnwrap(model.tasks.first))
+        model.taskTitleDraft = "Unsaved draft"
+
+        model.toggleCollapsed()
+
+        XCTAssertTrue(model.isCollapsed)
+        XCTAssertNil(model.titleEditingTaskID)
+        XCTAssertTrue(model.taskTitleDraft.isEmpty)
+        XCTAssertEqual(keyInputStates, [true, false])
+        model.stop()
+    }
+
     func testHUDLayoutShowsAtMostThreeRowsBeforeScrolling() {
         XCTAssertEqual(HUDLayout.queueHeight(taskCount: 0, rowHeight: 62), 62)
         XCTAssertEqual(HUDLayout.queueHeight(taskCount: 2, rowHeight: 62), 124)
@@ -304,7 +450,8 @@ final class AppModelTests: XCTestCase {
         priority: Int = 0,
         isPinned: Bool = false,
         completedAt: Date? = nil,
-        isDone: Bool = false
+        isDone: Bool = false,
+        canWrite: Bool = true
     ) -> TaskSummary {
         TaskSummary(
             id: id,
@@ -316,7 +463,7 @@ final class AppModelTests: XCTestCase {
             completedAt: completedAt,
             isDone: isDone,
             isPinned: isPinned,
-            canWrite: true
+            canWrite: canWrite
         )
     }
 }
@@ -375,12 +522,19 @@ private actor FakeVikunjaService: VikunjaServing {
         let isPinned: Bool
     }
 
+    struct UpdateRequest: Sendable {
+        let id: Int64
+        let update: TaskUpdate
+    }
+
     private var tasks: [TaskSummary]
     private var completionError: ServiceError?
     private var pinningError: ServiceError?
+    private var updateError: ServiceError?
     private var completionOverride: TaskSummary?
     private var creation: Creation?
     private var pinningRequest: PinningRequest?
+    private var updateRequest: UpdateRequest?
     private var nextID: Int64 = 1_000
 
     init(tasks: [TaskSummary]) {
@@ -399,12 +553,20 @@ private actor FakeVikunjaService: VikunjaServing {
         pinningError = error
     }
 
+    func setUpdateError(_ error: ServiceError?) {
+        updateError = error
+    }
+
     func lastCreation() -> Creation? {
         creation
     }
 
     func lastPinningRequest() -> PinningRequest? {
         pinningRequest
+    }
+
+    func lastUpdateRequest() -> UpdateRequest? {
+        updateRequest
     }
 
     func validateConnection() async throws -> InstanceInfo {
@@ -440,6 +602,44 @@ private actor FakeVikunjaService: VikunjaServing {
         nextID += 1
         tasks.append(created)
         return created
+    }
+
+    func updateTask(id: Int64, with update: TaskUpdate) async throws -> TaskSummary {
+        updateRequest = UpdateRequest(id: id, update: update)
+        if let updateError { throw updateError }
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else {
+            throw ServiceError.invalidResponse
+        }
+        let original = tasks[index]
+        var title = original.title
+        var projectID = original.projectID
+        var dueDate = original.dueDate
+        switch update {
+        case .title(let value):
+            title = value
+        case .project(let value):
+            projectID = value
+        case .dueDate(let value):
+            dueDate = value
+        }
+        let updated = TaskSummary(
+            id: original.id,
+            title: title,
+            projectID: projectID,
+            projectTitle: projectID == 1 ? "Selected" : "Other",
+            identifier: original.identifier,
+            dueDate: dueDate,
+            priority: original.priority,
+            repeatAfter: original.repeatAfter,
+            repeatMode: original.repeatMode,
+            updatedAt: .now,
+            completedAt: original.completedAt,
+            isDone: original.isDone,
+            isPinned: original.isPinned,
+            canWrite: original.canWrite
+        )
+        tasks[index] = updated
+        return updated
     }
 
     func setTaskCompletion(id: Int64, isDone: Bool) async throws -> TaskSummary {

@@ -17,11 +17,13 @@ The v1 feature boundary is intentionally narrow:
 - Pin tasks as Current using Vikunja's per-user favorite attribute.
 - Create a task in a user-selected writable project with a title and optional
   due date/time, defaulting each new entry to the configured default project.
+- Edit an incomplete writable task's title, selected project, and optional due
+  date/time independently in their existing row positions.
 - Hide for declared games and manually excluded applications.
 - Run without a Dock icon, global shortcut, notifications, or privacy-sensitive
   permissions.
 
-Do not casually add editing, deletion, snoozing, labels, assignees, reminders,
+Do not casually add deletion, snoozing, labels, assignees, reminders,
 descriptions, search, saved filters, OIDC, multiple panels, or a persistent task
 database. Confirm a product-scope change with the user first.
 
@@ -81,8 +83,12 @@ target without a manual `.pbxproj` edit.
 - Quick Entry contains a required title, a writable selected project, and an
   optional due date/time. Each entry starts on the configured default project;
   Return submits and Escape cancels.
-- Collapsing cancels Quick Entry and clears its draft so a hidden editor cannot
-  leave the non-activating panel key-capable.
+- Clicking a writable task's title edits only the title inline; Return or
+  clicking elsewhere in the HUD saves, while Escape cancels. Keep the rest of
+  the HUD usable during title input. Project and due date each open their own
+  popover without replacing or reflowing the row.
+- Collapsing cancels Quick Entry or inline title input and clears its draft so
+  a hidden text field cannot leave the non-activating panel key-capable.
 - Interactive controls need at least a 30-by-30-point hit target. Put
   `contentShape` inside the button label when necessary; otherwise the panel's
   draggable background can steal clicks.
@@ -102,7 +108,8 @@ target without a manual `.pbxproj` edit.
   `NSPanel` hidden from window cycling and Mission Control.
 - Preserve `.canJoinAllSpaces` and `.fullScreenAuxiliary` so the HUD remains over
   full-screen productivity applications.
-- The panel becomes key-capable only for onboarding input or Quick Entry.
+- The panel becomes key-capable only for onboarding input, Quick Entry, or
+  inline task-title input.
 - Background dragging is allowed, but drag completion snaps the panel to the
   nearest of eight perimeter anchors with a 12-point screen margin: three along
   the top, two at the side midpoints, and three along the bottom. Persist the

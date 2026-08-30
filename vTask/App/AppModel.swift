@@ -15,6 +15,17 @@ enum HUDContentResizeBehavior: Equatable {
     case animated
 }
 
+enum EditableTaskField: Equatable {
+    case title
+    case project
+    case dueDate
+}
+
+struct TaskFieldMutation: Equatable {
+    let taskID: Int64
+    let field: EditableTaskField
+}
+
 @MainActor
 protocol ApplicationMonitoring: AnyObject {
     var state: ApplicationMonitor.State { get }
@@ -66,7 +77,7 @@ final class AppModel {
     var setupPhase: SetupPhase = .loading {
         didSet {
             guard setupPhase != oldValue else { return }
-            keyInputDidChange?(isQuickEntryPresented || setupPhase != .ready)
+            keyInputDidChange?(needsKeyInput)
             contentDidChange?(.immediate)
         }
     }
@@ -92,7 +103,7 @@ final class AppModel {
 
     var isQuickEntryPresented = false {
         didSet {
-            keyInputDidChange?(isQuickEntryPresented || setupPhase != .ready)
+            keyInputDidChange?(needsKeyInput)
             contentDidChange?(.immediate)
         }
     }
@@ -103,6 +114,16 @@ final class AppModel {
         didSet { contentDidChange?(.immediate) }
     }
     var quickEntryDeadline = Date().addingTimeInterval(60 * 60)
+
+    private(set) var titleEditingTaskID: Int64? {
+        didSet {
+            keyInputDidChange?(needsKeyInput)
+            contentDidChange?(.immediate)
+        }
+    }
+    var taskTitleDraft = ""
+    private(set) var taskTitleFocusRequestID = 0
+    private(set) var taskFieldMutation: TaskFieldMutation?
 
     var connectionOriginDraft = "https://vikunja.example.com"
     var connectionTokenDraft = ""
@@ -132,8 +153,13 @@ final class AppModel {
     private var pendingToken: String?
     private var projectsByID: [Int64: ProjectSummary] = [:]
     private var pollingTask: Task<Void, Never>?
+    @ObservationIgnored private var taskTitleCommitTask: Task<Bool, Never>?
     private var hasStarted = false
     private var lastAppliedVisibility: Bool?
+
+    private var needsKeyInput: Bool {
+        isQuickEntryPresented || titleEditingTaskID != nil || setupPhase != .ready
+    }
 
     init(
         credentialStore: any CredentialStoring,
@@ -346,6 +372,7 @@ final class AppModel {
         guard setupPhase == .ready || setupPhase == .loading,
               let service,
               !isRefreshing,
+              titleEditingTaskID == nil,
               mutatingTaskID == nil
         else { return }
 
@@ -381,6 +408,7 @@ final class AppModel {
 
     func toggleCompletion(_ task: TaskSummary) async {
         guard task.canWrite,
+              titleEditingTaskID == nil,
               mutatingTaskID == nil,
               let service
         else { return }
@@ -416,6 +444,7 @@ final class AppModel {
     func togglePinned(_ task: TaskSummary) async {
         guard !task.isDone,
               task.canWrite,
+              titleEditingTaskID == nil,
               mutatingTaskID == nil,
               let service
         else { return }
@@ -449,7 +478,10 @@ final class AppModel {
     }
 
     func presentQuickEntry() {
-        guard setupPhase == .ready else { return }
+        guard setupPhase == .ready,
+              titleEditingTaskID == nil,
+              mutatingTaskID == nil
+        else { return }
         setHUDManuallyVisible(true)
         isCollapsed = false
         quickEntryProjectID = preferencesStore.snapshot.defaultProjectID
@@ -457,9 +489,12 @@ final class AppModel {
         isQuickEntryPresented = true
     }
 
-    func requestQuickEntryFocus() {
-        guard isQuickEntryPresented else { return }
-        quickEntryFocusRequestID &+= 1
+    func requestActiveEditorFocus() {
+        if isQuickEntryPresented {
+            quickEntryFocusRequestID &+= 1
+        } else if titleEditingTaskID != nil {
+            taskTitleFocusRequestID &+= 1
+        }
     }
 
     func cancelQuickEntry() {
@@ -469,6 +504,26 @@ final class AppModel {
         quickEntryHasDeadline = false
     }
 
+    func presentTaskTitleEditor(_ task: TaskSummary) {
+        guard setupPhase == .ready,
+              !isCollapsed,
+              !isQuickEntryPresented,
+              mutatingTaskID == nil,
+              let current = tasks.first(where: { $0.id == task.id }),
+              !current.isDone,
+              current.canWrite
+        else { return }
+
+        taskTitleDraft = current.title
+        titleEditingTaskID = current.id
+        taskTitleFocusRequestID &+= 1
+    }
+
+    func cancelTaskTitleEdit() {
+        titleEditingTaskID = nil
+        taskTitleDraft = ""
+    }
+
     func toggleCollapsed() {
         if isCollapsed {
             isCollapsed = false
@@ -476,7 +531,101 @@ final class AppModel {
             if isQuickEntryPresented {
                 cancelQuickEntry()
             }
+            if titleEditingTaskID != nil {
+                cancelTaskTitleEdit()
+            }
             isCollapsed = true
+        }
+    }
+
+    func submitTaskTitleEdit() async {
+        _ = await commitTaskTitleEditIfNeeded()
+    }
+
+    /// Commits the active title editor once and lets simultaneous focus and
+    /// button events await the same write before continuing their interaction.
+    @discardableResult
+    func commitTaskTitleEditIfNeeded() async -> Bool {
+        if let taskTitleCommitTask {
+            return await taskTitleCommitTask.value
+        }
+        guard titleEditingTaskID != nil else { return true }
+
+        let commitTask = Task { @MainActor [weak self] in
+            guard let self else { return false }
+            return await self.commitTaskTitleEdit()
+        }
+        taskTitleCommitTask = commitTask
+        let committed = await commitTask.value
+        taskTitleCommitTask = nil
+        return committed
+    }
+
+    private func commitTaskTitleEdit() async -> Bool {
+        let title = taskTitleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else {
+            errorMessage = "Enter a task title."
+            return false
+        }
+        guard title.count <= 1_000 else {
+            errorMessage = "Task titles must be 1,000 characters or fewer."
+            return false
+        }
+        guard let taskID = titleEditingTaskID,
+              let original = tasks.first(where: { $0.id == taskID }),
+              mutatingTaskID == nil
+        else { return false }
+
+        if title == original.title {
+            errorMessage = nil
+            cancelTaskTitleEdit()
+            return true
+        }
+
+        if await performTaskUpdate(
+            taskID: taskID,
+            field: .title,
+            update: .title(title)
+        ) {
+            cancelTaskTitleEdit()
+            await refresh()
+            return true
+        }
+        return false
+    }
+
+    func updateTaskProject(taskID: Int64, projectID: Int64) async {
+        let selectedIDs = preferencesStore.snapshot.selectedProjectIDs
+        guard selectedIDs.contains(projectID),
+              projectsByID[projectID]?.canWrite == true
+        else {
+            errorMessage = "Choose a writable project."
+            return
+        }
+        guard let task = tasks.first(where: { $0.id == taskID }),
+              task.projectID != projectID
+        else { return }
+
+        if await performTaskUpdate(
+            taskID: taskID,
+            field: .project,
+            update: .project(projectID)
+        ) {
+            await refresh()
+        }
+    }
+
+    func updateTaskDueDate(taskID: Int64, dueDate: Date?) async {
+        guard let task = tasks.first(where: { $0.id == taskID }),
+              task.dueDate != dueDate
+        else { return }
+
+        if await performTaskUpdate(
+            taskID: taskID,
+            field: .dueDate,
+            update: .dueDate(dueDate)
+        ) {
+            await refresh()
         }
     }
 
@@ -745,6 +894,44 @@ final class AppModel {
         guard let exclusion = item.exclusion else { return }
         preferencesStore.removeExcludedApplication(id: exclusion.id)
         applyVisibility()
+    }
+
+    private func performTaskUpdate(
+        taskID: Int64,
+        field: EditableTaskField,
+        update: TaskUpdate
+    ) async -> Bool {
+        guard let task = tasks.first(where: { $0.id == taskID }),
+              !task.isDone,
+              task.canWrite,
+              mutatingTaskID == nil,
+              let service
+        else { return false }
+
+        mutatingTaskID = taskID
+        taskFieldMutation = TaskFieldMutation(taskID: taskID, field: field)
+        contentDidChange?(.immediate)
+
+        do {
+            let updated = try await service.updateTask(id: taskID, with: update)
+            tasks.removeAll { $0.id == taskID }
+            if preferencesStore.snapshot.selectedProjectIDs.contains(updated.projectID),
+               Self.shouldDisplay(updated, at: now()) {
+                tasks.append(updated)
+            }
+            tasks = TaskOrdering.sorted(tasks)
+            taskFieldMutation = nil
+            mutatingTaskID = nil
+            errorMessage = nil
+            contentDidChange?(.immediate)
+            return true
+        } catch {
+            taskFieldMutation = nil
+            mutatingTaskID = nil
+            present(error)
+            contentDidChange?(.immediate)
+            return false
+        }
     }
 
     private func loadProjects(using service: any VikunjaServing) async throws {

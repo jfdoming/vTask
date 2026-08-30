@@ -10,12 +10,18 @@ struct MenuBarContent: View {
         }
 
         Button("Quick Add") {
-            model.presentQuickEntry()
+            Task {
+                guard await model.commitTaskTitleEditIfNeeded() else { return }
+                model.presentQuickEntry()
+            }
         }
         .disabled(model.setupPhase != .ready)
 
         Button("Refresh") {
-            Task { await model.refresh() }
+            Task {
+                guard await model.commitTaskTitleEditIfNeeded() else { return }
+                await model.refresh()
+            }
         }
         .disabled(model.setupPhase != .ready || model.isRefreshing)
 

@@ -239,6 +239,66 @@ final class VikunjaServiceTests: XCTestCase {
         XCTAssertTrue(pinned.canWrite)
     }
 
+    func testTaskTitleUpdateTrimsAndSendsOnlyTheTitle() async throws {
+        let stub = StubAPIClient(
+            updatedTask: wireTask(
+                id: 42,
+                title: "Updated task",
+                projectID: 1
+            )
+        )
+        let service = VikunjaService(client: stub)
+
+        let updated = try await service.updateTask(
+            id: 42,
+            with: .title("  Updated task  ")
+        )
+
+        let capturedUpdate = await stub.capturedUpdate
+        let captured = try XCTUnwrap(capturedUpdate)
+        XCTAssertEqual(captured.taskID, 42)
+        XCTAssertEqual(captured.title, "Updated task")
+        XCTAssertNil(captured.projectID)
+        XCTAssertNil(captured.dueDate)
+        XCTAssertTrue(captured.removesSubscription)
+        XCTAssertEqual(updated.title, "Updated task")
+        XCTAssertEqual(updated.projectID, 1)
+    }
+
+    func testTaskProjectUpdateMovesAndMapsTheDestinationPermission() async throws {
+        let stub = StubAPIClient(
+            projectPages: [[
+                wireProject(id: 1, title: "Inbox", permission: 2),
+                wireProject(id: 2, title: "Work", permission: 1),
+            ]],
+            updatedTask: wireTask(
+                id: 42,
+                title: "Updated task",
+                projectID: 2
+            )
+        )
+        let service = VikunjaService(client: stub)
+        _ = try await service.fetchProjects()
+
+        let updated = try await service.updateTask(
+            id: 42,
+            with: .project(2)
+        )
+
+        let capturedUpdate = await stub.capturedUpdate
+        let captured = try XCTUnwrap(capturedUpdate)
+        XCTAssertEqual(captured.taskID, 42)
+        XCTAssertNil(captured.title)
+        XCTAssertEqual(captured.projectID, 2)
+        XCTAssertNil(captured.dueDate)
+        XCTAssertTrue(captured.removesSubscription)
+        XCTAssertEqual(updated.title, "Updated task")
+        XCTAssertEqual(updated.projectID, 2)
+        XCTAssertEqual(updated.projectTitle, "Work")
+        XCTAssertNil(updated.dueDate)
+        XCTAssertTrue(updated.canWrite)
+    }
+
     func testPinningSerializesMergePatchWorkaroundOnTheWire() async throws {
         let transport = CapturingTaskPatchTransport()
         let client = Client(
@@ -291,6 +351,37 @@ final class VikunjaServiceTests: XCTestCase {
         XCTAssertEqual(json["done"] as? Bool, true)
         XCTAssertTrue(json["subscription"] is NSNull)
         XCTAssertTrue(completed.isDone)
+    }
+
+    func testDeadlineRemovalSerializesOnlyDeadlineAndCompatibilityNull() async throws {
+        let transport = CapturingTaskPatchTransport()
+        let client = Client(
+            serverURL: try XCTUnwrap(URL(string: "https://tasks.example.test/api/v2")),
+            configuration: .init(dateTranscoder: VikunjaDateTranscoder()),
+            transport: transport
+        )
+        let service = VikunjaService(client: client)
+
+        _ = try await service.updateTask(
+            id: 42,
+            with: .dueDate(nil)
+        )
+        let capturedRequest = await transport.capturedRequest
+        let captured = try XCTUnwrap(capturedRequest)
+
+        XCTAssertEqual(captured.method, .patch)
+        XCTAssertEqual(captured.path, "/tasks/42")
+        XCTAssertEqual(captured.operationID, "patch-tasks-read")
+        XCTAssertEqual(captured.contentType, "application/merge-patch+json; charset=utf-8")
+
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(captured.body.utf8)) as? [String: Any]
+        )
+        XCTAssertEqual(Set(json.keys), ["due_date", "subscription"])
+        XCTAssertTrue(json["subscription"] is NSNull)
+        let encodedDeadline = try XCTUnwrap(json["due_date"] as? String)
+        let decodedDeadline = try VikunjaDateTranscoder().decode(encodedDeadline)
+        XCTAssertEqual(gregorianUTC.component(.year, from: decodedDeadline), 1)
     }
 
     func testRecentlyCompletedTaskCanBeReopened() async throws {
@@ -406,10 +497,18 @@ final class VikunjaServiceTests: XCTestCase {
         await assertServiceError(.validation(message: "The selected task is invalid.")) {
             _ = try await service.setTaskPinned(id: 0, isPinned: true)
         }
+        await assertServiceError(.validation(message: "Enter a task title.")) {
+            _ = try await service.updateTask(
+                id: 1,
+                with: .title(" \n ")
+            )
+        }
         let taskRequestPages = await stub.taskRequestPages
         let capturedCreate = await stub.capturedCreate
+        let capturedUpdate = await stub.capturedUpdate
         XCTAssertTrue(taskRequestPages.isEmpty)
         XCTAssertNil(capturedCreate)
+        XCTAssertNil(capturedUpdate)
     }
 
     private func assertServiceError(
@@ -424,6 +523,12 @@ final class VikunjaServiceTests: XCTestCase {
         } catch {
             XCTFail("Unexpected error: \(error)")
         }
+    }
+
+    private var gregorianUTC: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        return calendar
     }
 }
 

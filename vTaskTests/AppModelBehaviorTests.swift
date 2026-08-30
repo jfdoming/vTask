@@ -61,6 +61,21 @@ final class AppModelBehaviorTests: XCTestCase {
         XCTAssertTrue(requests.isEmpty)
     }
 
+    func testReadOnlyOrCompletedTaskCannotEditTitle() async throws {
+        let readOnly = makeTask(id: 12, canWrite: false)
+        let completed = makeTask(id: 13, completedAt: .now, isDone: true)
+        let service = BehaviorFakeVikunjaService(tasks: [readOnly, completed])
+        let model = try makeConfiguredModel(service: service)
+        defer { model.stop() }
+        await model.start()
+
+        model.presentTaskTitleEditor(readOnly)
+        XCTAssertNil(model.titleEditingTaskID)
+
+        model.presentTaskTitleEditor(completed)
+        XCTAssertNil(model.titleEditingTaskID)
+    }
+
     func testFailedRefreshPreservesLastResultAndLaterRefreshRecovers() async throws {
         let original = makeTask(id: 20)
         let recovered = makeTask(id: 21)
@@ -368,6 +383,38 @@ private actor BehaviorFakeVikunjaService: VikunjaServing {
         )
         tasks.append(created)
         return created
+    }
+
+    func updateTask(id: Int64, with update: TaskUpdate) async throws -> TaskSummary {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else {
+            throw ServiceError.invalidResponse
+        }
+        let task = tasks[index]
+        var title = task.title
+        var projectID = task.projectID
+        var dueDate = task.dueDate
+        switch update {
+        case .title(let value):
+            title = value
+        case .project(let value):
+            projectID = value
+        case .dueDate(let value):
+            dueDate = value
+        }
+        let updated = TaskSummary(
+            id: task.id,
+            title: title,
+            projectID: projectID,
+            projectTitle: "Project \(projectID)",
+            dueDate: dueDate,
+            priority: task.priority,
+            updatedAt: .now,
+            isDone: task.isDone,
+            isPinned: task.isPinned,
+            canWrite: task.canWrite
+        )
+        tasks[index] = updated
+        return updated
     }
 
     func setTaskCompletion(id: Int64, isDone: Bool) async throws -> TaskSummary {

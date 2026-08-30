@@ -141,9 +141,15 @@ struct HUDView: View {
                 }
 
                 HUDIconButton(systemName: "arrow.clockwise", help: "Refresh") {
-                    Task { await model.refresh() }
+                    Task {
+                        guard await model.commitTaskTitleEditIfNeeded() else { return }
+                        await model.refresh()
+                    }
                 }
-                .disabled(model.isRefreshing || model.mutatingTaskID != nil)
+                .disabled(
+                    model.isRefreshing
+                        || model.mutatingTaskID != nil
+                )
                 .accessibilityIdentifier("vtask.refresh")
 
                 HUDIconButton(
@@ -151,7 +157,10 @@ struct HUDView: View {
                     help: model.isCollapsed ? "Expand" : "Collapse",
                     rotationDegrees: collapseRotationDegrees
                 ) {
-                    model.toggleCollapsed()
+                    Task {
+                        guard await model.commitTaskTitleEditIfNeeded() else { return }
+                        model.toggleCollapsed()
+                    }
                 }
                 .accessibilityIdentifier("vtask.collapse")
             }
@@ -173,14 +182,9 @@ struct HUDView: View {
             LazyVStack(spacing: 0) {
                 ForEach(model.tasks) { task in
                     TaskRowView(
+                        model: model,
                         task: task,
-                        isCompleting: model.mutatingTaskID == task.id
-                            && model.pinningTaskID != task.id,
-                        isPinning: model.pinningTaskID == task.id,
-                        mutationBlocked: model.mutatingTaskID != nil,
-                        motionAnimation: motionAnimation,
-                        toggleCompletion: { Task { await model.toggleCompletion(task) } },
-                        togglePinned: { Task { await model.togglePinned(task) } }
+                        motionAnimation: motionAnimation
                     )
                     .transition(taskRowTransition)
                     .overlay(alignment: .bottom) {
@@ -242,7 +246,10 @@ struct HUDView: View {
 
     private var addTaskRow: some View {
         Button {
-            model.presentQuickEntry()
+            Task {
+                guard await model.commitTaskTitleEditIfNeeded() else { return }
+                model.presentQuickEntry()
+            }
         } label: {
             HStack(spacing: QuickEntryLayout.titleSpacing) {
                 Image(systemName: "plus")
@@ -261,6 +268,7 @@ struct HUDView: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
+        .disabled(model.mutatingTaskID != nil)
         .accessibilityIdentifier("vtask.add")
     }
 

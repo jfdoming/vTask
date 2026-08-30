@@ -69,7 +69,7 @@ final class AppRuntime {
             panelController?.setAcceptsKeyInput(acceptsInput)
         }
         panelController.didBecomeKey = { [weak model] in
-            model?.requestQuickEntryFocus()
+            model?.requestActiveEditorFocus()
         }
         model.contentDidChange = { [weak self] behavior in
             self?.scheduleContentResize(behavior: behavior)
@@ -194,6 +194,42 @@ private actor UITestVikunjaService: VikunjaServing {
         nextID += 1
         tasks.append(created)
         return created
+    }
+
+    func updateTask(id: Int64, with update: TaskUpdate) throws -> TaskSummary {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else {
+            throw ServiceError.invalidResponse
+        }
+        let existing = tasks[index]
+        var title = existing.title
+        var projectID = existing.projectID
+        var dueDate = existing.dueDate
+        switch update {
+        case .title(let value):
+            title = value
+        case .project(let value):
+            projectID = value
+        case .dueDate(let value):
+            dueDate = value
+        }
+        let updated = TaskSummary(
+            id: existing.id,
+            title: title,
+            projectID: projectID,
+            projectTitle: "vTask",
+            identifier: existing.identifier,
+            dueDate: dueDate,
+            priority: existing.priority,
+            repeatAfter: existing.repeatAfter,
+            repeatMode: existing.repeatMode,
+            updatedAt: .now,
+            completedAt: existing.completedAt,
+            isDone: existing.isDone,
+            isPinned: existing.isPinned,
+            canWrite: existing.canWrite
+        )
+        tasks[index] = updated
+        return updated
     }
 
     func setTaskCompletion(id: Int64, isDone: Bool) throws -> TaskSummary {

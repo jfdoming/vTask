@@ -206,6 +206,86 @@ public actor VikunjaService: VikunjaServing {
         }
     }
 
+    public func updateTask(id: Int64, with update: TaskUpdate) async throws -> TaskSummary {
+        guard id > 0 else {
+            throw ServiceError.validation(message: "The selected task is invalid.")
+        }
+
+        let validatedUpdate: TaskUpdate
+        switch update {
+        case .title(let rawTitle):
+            let title = rawTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else {
+                throw ServiceError.validation(message: "Enter a task title.")
+            }
+            guard title.count <= 1_000 else {
+                throw ServiceError.validation(
+                    message: "Task titles must be 1,000 characters or fewer."
+                )
+            }
+            validatedUpdate = .title(title)
+        case .project(let projectID):
+            guard projectID > 0 else {
+                throw ServiceError.validation(message: "Choose a valid destination project.")
+            }
+            if let project = projectsByID[projectID], !project.canWrite {
+                throw ServiceError.permissionDenied
+            }
+            validatedUpdate = .project(projectID)
+        case .dueDate:
+            validatedUpdate = update
+        }
+
+        await beginWrite()
+        defer { endWrite() }
+
+        do {
+            let removedSubscription = try OpenAPIValueContainer(
+                unvalidatedValue: NSNull()
+            )
+            let patch: Operations.PatchTasksRead.Input.Body.ApplicationMergePatchJsonPayload
+            let fallbackProjectID: Int64?
+            switch validatedUpdate {
+            case .title(let title):
+                patch = .init(
+                    subscription: removedSubscription,
+                    title: title
+                )
+                fallbackProjectID = nil
+            case .project(let projectID):
+                patch = .init(
+                    projectId: projectID,
+                    subscription: removedSubscription
+                )
+                fallbackProjectID = projectID
+            case .dueDate(let dueDate):
+                patch = .init(
+                    dueDate: dueDate ?? Self.noDueDateSentinel,
+                    subscription: removedSubscription
+                )
+                fallbackProjectID = nil
+            }
+            let response = try await client.patchTasksRead(
+                path: .init(projecttask: id),
+                body: .applicationMergePatchJson(patch)
+            )
+            switch response {
+            case .ok(let success):
+                return try mapTask(
+                    try success.body.json,
+                    fallbackProjectID: fallbackProjectID
+                )
+            case .default(let statusCode, let failure):
+                throw Self.serviceError(
+                    statusCode: statusCode,
+                    problem: try failure.body.applicationProblemJson
+                )
+            }
+        } catch {
+            throw Self.publicError(from: error, context: "update-task")
+        }
+    }
+
     public func setTaskCompletion(id: Int64, isDone: Bool) async throws -> TaskSummary {
         guard id > 0 else {
             throw ServiceError.validation(message: "The selected task is invalid.")
@@ -283,6 +363,16 @@ public actor VikunjaService: VikunjaServing {
 }
 
 private extension VikunjaService {
+    static var noDueDateSentinel: Date {
+        var components = DateComponents()
+        components.calendar = Calendar(identifier: .gregorian)
+        components.timeZone = TimeZone(secondsFromGMT: 0)
+        components.year = 1
+        components.month = 1
+        components.day = 1
+        return components.date ?? .distantPast
+    }
+
     /// Vikunja 2.4's token-test route authenticates login JWTs but rejects API
     /// tokens. Keep the documented probe, then use the project request below as
     /// the authoritative API-token and project-scope validation.

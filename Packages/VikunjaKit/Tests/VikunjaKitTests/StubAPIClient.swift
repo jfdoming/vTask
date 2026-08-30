@@ -21,11 +21,20 @@ struct CapturedCreate: Equatable, Sendable {
     let dueDate: Date?
 }
 
+struct CapturedUpdate: Equatable, Sendable {
+    let taskID: Int64
+    let title: String?
+    let projectID: Int64?
+    let dueDate: Date?
+    let removesSubscription: Bool
+}
+
 actor StubAPIClient: APIProtocol {
     let infoBody: Components.Schemas.VikunjaInfos
     let projectPages: [[Components.Schemas.Project]]
     let taskPages: [[Components.Schemas.Task]]
     let createdTask: Components.Schemas.Task?
+    let updatedTask: Components.Schemas.Task?
     let completedTask: Components.Schemas.Task?
     let pinnedTask: Components.Schemas.Task?
     let failure: StubFailure?
@@ -37,6 +46,7 @@ actor StubAPIClient: APIProtocol {
     private(set) var taskRequestPageSizes: [Int64] = []
     private(set) var taskFilters: [String] = []
     private(set) var capturedCreate: CapturedCreate?
+    private(set) var capturedUpdate: CapturedUpdate?
     private(set) var capturedCompletedID: Int64?
     private(set) var capturedPatchDone: Bool?
     private(set) var capturedCompletionRemovesSubscription = false
@@ -60,6 +70,7 @@ actor StubAPIClient: APIProtocol {
         projectPages: [[Components.Schemas.Project]] = [[]],
         taskPages: [[Components.Schemas.Task]] = [[]],
         createdTask: Components.Schemas.Task? = nil,
+        updatedTask: Components.Schemas.Task? = nil,
         completedTask: Components.Schemas.Task? = nil,
         pinnedTask: Components.Schemas.Task? = nil,
         failure: StubFailure? = nil,
@@ -69,6 +80,7 @@ actor StubAPIClient: APIProtocol {
         self.projectPages = projectPages
         self.taskPages = taskPages
         self.createdTask = createdTask
+        self.updatedTask = updatedTask
         self.completedTask = completedTask
         self.pinnedTask = pinnedTask
         self.failure = failure
@@ -193,7 +205,22 @@ actor StubAPIClient: APIProtocol {
             }
             capturedPatchPinned = patch.isFavorite
             capturedPatchRemovesSubscription = patch.subscription?.value is NSNull
-            if patch.isFavorite != nil {
+            if patch.title != nil || patch.projectId != nil || patch.dueDate != nil {
+                capturedUpdate = CapturedUpdate(
+                    taskID: input.path.projecttask,
+                    title: patch.title,
+                    projectID: patch.projectId,
+                    dueDate: patch.dueDate,
+                    removesSubscription: patch.subscription?.value is NSNull
+                )
+                responseTask = updatedTask ?? Components.Schemas.Task(
+                    done: false,
+                    dueDate: patch.dueDate,
+                    id: input.path.projecttask,
+                    projectId: patch.projectId,
+                    title: patch.title
+                )
+            } else if patch.isFavorite != nil {
                 capturedPinnedID = input.path.projecttask
                 responseTask = pinnedTask ?? Components.Schemas.Task(
                     done: false,

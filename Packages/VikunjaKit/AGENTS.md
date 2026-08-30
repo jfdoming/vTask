@@ -7,7 +7,7 @@ The repository-root `AGENTS.md` also applies.
 ## Public Boundary
 
 - Feature code must see only `VikunjaServing`, `TaskSummary`, `ProjectSummary`,
-  `NewTask`, `InstanceInfo`, and `ServiceError`.
+  `NewTask`, `TaskUpdate`, `InstanceInfo`, and `ServiceError`.
 - Generated OpenAPI types are internal implementation details. Do not expose them
   from public signatures or import them into the app target.
 - Keep `ServiceError` useful but sanitized. Never surface response bodies,
@@ -20,6 +20,7 @@ The service operations are deliberately narrow:
 - `fetchProjects()`
 - `fetchTaskQueue(projectIDs:)`
 - `createTask(_:inProject:)`
+- `updateTask(id:with:)`
 - `setTaskCompletion(id:isDone:)`
 - `setTaskPinned(id:isPinned:)`
 
@@ -85,6 +86,10 @@ generated-client boundary.
   ID ascending.
 - Create only in the caller-supplied default project with a trimmed title and
   optional due date.
+- Update title, project, or optional due date with a field-specific patch so an
+  inline edit cannot overwrite concurrent changes to the other fields. Use the
+  year-1 timestamp sentinel to clear a due date and the transient
+  `subscription: null` compatibility field on every update patch.
 - Completion changes are `PATCH /tasks/{id}` with merge-patch `{"done": true}`
   or `{"done": false}` plus the same transient `subscription: null`
   compatibility field used by pinning. Never delete a task for dismissal.

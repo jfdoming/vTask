@@ -156,7 +156,7 @@ public struct TaskSummary: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The small task-creation surface supported by vTask v1.
+/// The small task-creation surface supported by vTask.
 public struct NewTask: Codable, Hashable, Sendable {
     public let title: String
     public let dueDate: Date?
@@ -165,4 +165,11 @@ public struct NewTask: Codable, Hashable, Sendable {
         self.title = title
         self.dueDate = dueDate
     }
+}
+
+/// The task fields vTask allows an existing task to change.
+public enum TaskUpdate: Hashable, Sendable {
+    case title(String)
+    case project(Int64)
+    case dueDate(Date?)
 }
